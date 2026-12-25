@@ -1,0 +1,230 @@
+\pdftrailerid{}
+\pdfinfoomitdate=1
+\pdfsuppressptexinfo=-1
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=0.82in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage{microtype}
+\usepackage{hyperref}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!55!black,
+  citecolor=blue!55!black,
+  urlcolor=blue!55!black,
+  pdfinfo={
+    Title={},
+    Author={},
+    Subject={},
+    Creator={},
+    Producer={}
+  }
+}
+\urlstyle{tt}
+\emergencystretch=2em
+\hfuzz=0.5pt
+\vfuzz=0.5pt
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{definition}[theorem]{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\newcommand{\negl}{\operatorname{negl}}
+\newcommand{\poly}{\operatorname{poly}}
+\newcommand{\polylog}{\operatorname{polylog}}
+\newcommand{\Tr}{\operatorname{Tr}}
+\newcommand{\rank}{\operatorname{rank}}
+\newcommand{\supp}{\operatorname{supp}}
+\newcommand{\coloneqq}{\mathrel{:=}}
+
+\title{\textbf{Noise-Robust Blind Verification with Encoded Quantum Outputs}}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+\vspace{-2em}
+
+\begin{abstract}
+\noindent We study blind, verifiable delegation of a classically specified quantum circuit from a noisy client (Verifier) to a single untrusted quantum server (Prover) when the accepted output must be delivered as an \emph{encoded quantum state} usable coherently in subsequent quantum operations. Under the local stochastic gate-level compromise model of Kapourniotis, Leichtle, Music, and Ollivier (\texttt{arXiv:2510.03227}), where faulty physical operations on the verifier at rate $p_c$ both disclose their private control parameters and admit arbitrary adversarial quantum state injection, a positive fault-tolerance threshold was previously established only for classical-output $\mathsf{BQP}$ computations via dummyless single-plane remote state preparation and multi-round majority voting.
+
+We resolve both parts of this problem. First, we prove a three-part breakdown theorem explaining why any direct extension of dummyless single-plane verification to unmeasured encoded quantum outputs fails composable security: server-measured dummyless tests disjoint from the output register $O$ detect output-supported deviations with probability zero; even when $O$ is returned unmeasured in all rounds and tested locally, every dummyless stabilizer test $W$ satisfies $|W \cap V_{\mathrm{odd}(G)}| \equiv 0 \pmod 2$, causing the odd-degree Pauli invariance $E^* = \prod_{v \in V_{\mathrm{odd}(G)}} Z_v$ of classical-output MBQC (\texttt{arXiv:2303.08865}) to collapse into an undetected logical $\bar{Z}$ error on odd-length CSS output blocks; and even on Eulerian graphs, an exact four-phase Vandermonde--Dicke identity proves that \emph{every} exact linear CPTP $d$-copy quantum combiner-with-abort maps the weight-$1$ Dicke state $|D_1^{(d)}\rangle\langle D_1^{(d)}|$ to $(1 - 1/d)|0\rangle\langle 0| + (1/d)|1\rangle\langle 1| \oplus 0_{\mathrm{Abort}}$, forcing $\Omega(1/(dN))$ single-round cut-and-choose error acceptance. Second, bypassing the Eastin--Knill obstruction on the $\mathrm{[[15, 1, 3]]}$ quantum Reed--Muller code via transversal Boolean secret-shared $\text{1-SafeSWAP}(c)$ and $\text{1-SafeX}(b)$ gadgets paired with $\text{1-SafeZ}(\theta)$, an exhaustively verified non-postselected 3-round majority Steane $\text{1-EC}$ circuit, adaptive classical Pauli-frame angle updates across inner $\bar{T}$ layers on a degree-$3$ brickwork Dotted-Triple-Graph, and a zero-Hadamard 34-$\mathrm{CNOT}$ inner unencoder, we establish an explicit positive physical error threshold $p_* = 1 / 44{,}703{,}240 \approx 2.237 \times 10^{-8}$ for $1 - 2^{-\eta}$ honest acceptance and exact logical output, together with negligible composable Abstract-Cryptography error $\varepsilon_{\mathrm{AC}} = \negl(\eta)$ jointly constraining the accepted logical output with any correlated external quantum register.
+\end{abstract}
+
+\section{Introduction, Model, and Summary of Results}
+
+\subsection{Background and Prior Art}
+
+Information-theoretically secure delegated quantum computation (SDQC) allows a client (Verifier) to delegate a private quantum circuit $C$ to a single quantum server (Prover) while hiding $C$ beyond public graph dimensions (blindness) and forcing the server either to produce the target output or to trigger an abort (verifiability). Two complementary lines of work previously left open whether gate-level leak- and fault-tolerant verification extends to \emph{encoded quantum outputs}:
+
+\begin{enumerate}[leftmargin=1.6em,itemsep=2pt]
+  \item \emph{Dummyless classical-output fault-tolerant SDQC.} Kapourniotis, Kashefi, Leichtle, Music, and Ollivier~\cite{KKL24,KKL25} introduced dummyless single-plane verification for classical-input, classical-output $\mathsf{BQP}$ computations, replacing computational-basis dummy states $|0\rangle, |1\rangle$ by $I/X/Y$-only graph-stabilizer tests and proving that the residual undetected odd-degree Pauli operator $E^* = \prod_{v \in V_{\mathrm{odd}(G)}} Z_v$ leaves classical $X$--$Y$ measurement statistics invariant (\cite{KKL25}, \S\S 2.2--2.4, Lemmas~3 and~8). Building on this dummyless template, Kapourniotis, Leichtle, Music, and Ollivier~\cite{KLMO25} (restated in Ollivier~\cite{Oll26}, Part~V) defined \emph{Stochastically Compromised Preparations, Gates, and Measurements} (\texttt{Resource~5})---where each physical circuit location fails with probability $p_c$, revealing its classical parameter $\lambda \in \Lambda$ and permitting arbitrary adversarial state replacement---and proved a threshold theorem for classical-output $\mathsf{BQP}$ via $\text{SafeRec}$ concatenation and multi-round majority voting. Both~\cite{KLMO25} (\S 6, pp.~39--40) and~\cite{Oll26} (Part~V, pp.~82--83) posed as open the extension to encoded quantum outputs. Receive-and-measure classical-decision verification protocols (such as Fujii and Hayashi~\cite{FH17}, which achieves only $O(N^{-1/4})$ soundness under secret-independent noise assumptions, and single-physical-qubit classical $\mathsf{promise\text{-}BQP}$ decision protocols) likewise verify only a classical bit via multi-round repetition and cannot deliver coherent quantum states.
+  \item \emph{Single-run quantum-output SDQC without gate-level leak/fault thresholds.} Fitzsimons and Kashefi~\cite{FK17} and Kashefi and Wallden~\cite{KW17} achieved single-run verification with quantum outputs by remotely preparing all ten states
+  \begin{equation}\label{eq:phi10}
+    \Phi_{10} \coloneqq \Bigl\{|+_{j\pi/4}\rangle : j \in \{0, \dots, 7\}\Bigr\} \cup \bigl\{|0\rangle, |1\rangle\bigr\}, \qquad |+_\theta\rangle \coloneqq \frac{|0\rangle + e^{i\theta}|1\rangle}{\sqrt{2}},
+  \end{equation}
+  using computational-basis dummies $|0\rangle, |1\rangle$ to isolate single-qubit traps inside a Dotted-Complete~\cite{FK17} or linear-overhead Dotted-Triple-Graph $DT(G)$~\cite{KW17}. Dunjko, Fitzsimons, Portmann, and Renner~\cite{DFPR14} established composable Abstract Cryptography (AC) reductions for quantum-output SDQC, and Kashefi, Leichtle, Music, and Ollivier~\cite{KLMO24} removed trusted preparations in the bounded-global-noise regime. Under a constant per-gate physical compromise rate $p_c > 0$, however, unencoded preparations leak a constant fraction $p_c$ of trap positions and encryption angles, naive transversal encoding leaks angles via CSS error syndromes (\cite{KLMO25}, \S 3.2;~\cite{ABOEM17}, \S 1.7), and receive-and-measure logical state preparation fails under basis-selective $X$ attacks (\cite{KLMO25}, Appendix~B).
+\end{enumerate}
+
+We resolve this problem in full. In Section~\ref{sec:breakdown} (\textbf{Theorem~\ref{thm:breakdown}}), we address the entry point by proving three exact obstructions showing why dummyless single-plane SDQC fails when extended to unmeasured encoded quantum outputs. In Sections~\ref{sec:safersp}--\ref{sec:protocol} (\textbf{Theorems~\ref{thm:safersp} and~\ref{thm:main}}), we construct a two-layer single-run protocol $\Pi_{\mathrm{EncOut}}^{(r, k)}$ on the $\mathrm{[[15, 1, 3]]}$ quantum Reed--Muller code that achieves an explicit positive physical error threshold $p_* = 1 / 44{,}703{,}240 > 0$ and $\negl(\eta)$-composable AC security with coherent encoded quantum outputs.
+
+\subsection{Abstract Cryptography and Gate-Level Compromise Model}
+
+Following Maurer and Renner~\cite{MR11} and~\cite{DFPR14,KLMO25}, two resources $\mathcal{R}_1, \mathcal{R}_2$ are $\varepsilon$-statistically indistinguishable ($\mathcal{R}_1 \approx_\varepsilon \mathcal{R}_2$) if $|\Pr[b=1 \mid b \leftarrow \mathcal{D}\mathcal{R}_1] - \Pr[b=1 \mid b \leftarrow \mathcal{D}\mathcal{R}_2]| \le \varepsilon$ for every unbounded quantum distinguisher $\mathcal{D}$ holding an arbitrary internal reference register $R$. Protocol $\pi = (\pi_V, \pi_S)$ $\varepsilon$-constructs $\mathcal{S}$ from $\mathcal{R}$ against a malicious server if $\pi_V \mathcal{R} \pi_S \approx_\varepsilon \mathcal{S}\perp_S$ and there exists a simulator $\sigma_S$ such that $\pi_V \mathcal{R} \approx_\varepsilon \mathcal{S}\sigma_S$.
+
+\paragraph{Gate-level compromise model (\texttt{Resource~5} of~\cite{KLMO25}).} Each physical preparation, gate, or measurement on $n_{\mathrm{loc}} \in \{1, 2\}$ qubits controlled by parameter $\lambda \in \Lambda$ ($\Lambda$ reducing to the public gate name when unparametrized) applies the ideal CPTP map $\mathcal{U}(\lambda)$; at each wire $i \in [n_{\mathrm{loc}}]$ with adversarial bit $c_i = 1$, independently with probability $p_c$, the resource leaks $(\lambda, \text{wire } i)$ to the adversary and inserts the adversary's returned state into wire $i$. In the honest noisy regime at physical rate $p_{\mathrm{phys}} \le p_c$, locations on both parties suffer independent local stochastic faults at rate $\le p_{\mathrm{phys}}$.
+
+\paragraph{Ideal encoded-output SDQC resource $\mathcal{S}_{\mathrm{SDQC\text{-}EncOut}}^{(k)}$.} Let $D^{(k)} : (\mathbb{C}^2)^{\otimes 15^k} \to \mathcal{H}_{\mathrm{log}} \otimes \mathcal{H}_{\mathrm{synd}}$ be the unitary recursive ideal full $k$-decoder~\cite{AGP06,KLMO25} of $\mathrm{[[15, 1, 3]]}^{\otimes k}$, and let $\mathcal{H}_{\mathrm{synd}}^{\mathrm{corr},(k)} \subset \mathcal{H}_{\mathrm{synd}}$ be the $k$-good sparse correctable syndrome subspace (absorbed with zero logical error by any subsequent $k$-good extended rectangle). The verifier inputs the classical description of an $m$-qubit Clifford+$T$ circuit $C$ implementing $U_C$ on $|0^m\rangle$ with public metadata $\ell_C = (|V(G)|, E(G), \preceq_G, m, r, k)$. When $e = 0$ (honest filter), $\mathcal{S}_{\mathrm{SDQC\text{-}EncOut}}^{(k)}$ outputs $(D^{(k)\dagger})^{\otimes m}\bigl((U_C|0^m\rangle\langle 0^m|U_C^\dagger)_{\mathrm{log}} \otimes \sigma_{\mathrm{synd}}\bigr)(D^{(k)})^{\otimes m}$ with $\supp(\sigma_{\mathrm{synd}}) \subseteq (\mathcal{H}_{\mathrm{synd}}^{\mathrm{corr},(k)})^{\otimes m}$. When $e = 1$ (malicious server), it sends $\ell_C$ to the server interface, receives $(c_{\mathrm{abort}}, \sigma_{\mathrm{synd}})$ with $c_{\mathrm{abort}} \in \{0, 1\}$ and $\supp(\sigma_{\mathrm{synd}}) \subseteq (\mathcal{H}_{\mathrm{synd}}^{\mathrm{corr},(k)})^{\otimes m}$, outputs $|\mathrm{Abort}\rangle\langle\mathrm{Abort}|$ if $c_{\mathrm{abort}} = 1$, and outputs $(D^{(k)\dagger})^{\otimes m}\bigl((U_C|0^m\rangle\langle 0^m|U_C^\dagger)_{\mathrm{log}} \otimes \sigma_{\mathrm{synd}}\bigr)(D^{(k)})^{\otimes m}$ if $c_{\mathrm{abort}} = 0$.
+
+\section{Breakdown of Dummyless Single-Plane SDQC for Quantum Outputs}\label{sec:breakdown}
+
+Let $G = (V, E, I, O)$ be a finite simple open MBQC graph with $O \neq \emptyset$. Dummyless single-plane verification~\cite{KKL25,KLMO25} restricts stabilizer tests $S_W = \prod_{v \in W}(X_v \prod_{u \in N_G(v)} Z_u)$ to the family $\mathcal{W} \coloneqq \{W \subseteq V : N_G^{\mathrm{odd}}(W) = \emptyset\}$, where $N_G^{\mathrm{odd}}(W) \coloneqq \{u \in V \setminus W : |N_G(u) \cap W| \equiv 1 \pmod 2\}$.
+
+\begin{theorem}[Three-Part Breakdown of Dummyless SDQC for Encoded Quantum Outputs]\label{thm:breakdown}
+Let $G = (V, E, I, O)$ be any finite simple open graph with $O \neq \emptyset$, and set $V_{\mathrm{odd}(G)} \coloneqq \{v \in V : \deg_G(v) \equiv 1 \pmod 2\}$. Direct extensions of dummyless single-plane SDQC (\texttt{Protocols~2 \& 6} of~\cite{KLMO25}) that leave $O$ unmeasured in computation rounds fail composable security as follows:
+\begin{enumerate}[label=(\alph*),leftmargin=1.8em,itemsep=2pt]
+  \item \textbf{Server-measured blindness vs.\ output-support dilemma (all graphs $G$):} If computation rounds leave $O$ unmeasured by the server, blindness restricts server-measured dummyless tests to $\mathcal{W}_{V \setminus O} \coloneqq \{W \subseteq V \setminus O : N_G^{\mathrm{odd}}(W) = \emptyset\}$. For every $W \in \mathcal{W}_{V \setminus O}$ and $v \in O$, $S_W$ acts as $I_v$ on $v$, so every non-identity Pauli or CPTP deviation supported on $O$ passes all tests in $\mathcal{W}_{V \setminus O}$ with probability $1$.
+  \item \textbf{Collapse of the odd-degree reflection invariance $E^*$ on unmeasured outputs:} Even if $O$ is returned unmeasured in all rounds and measured locally by the verifier during test rounds so all of $\mathcal{W}$ is tested, every $W \in \mathcal{W}$ satisfies $|W \cap V_{\mathrm{odd}(G)}| \equiv 0 \pmod 2$. Hence $E^* \coloneqq \prod_{v \in V_{\mathrm{odd}(G)}} Z_v$ passes every test $W \in \mathcal{W}$ with probability $1$, yet whenever $O \cap V_{\mathrm{odd}(G)} \neq \emptyset$ (including 1D wires, BFK brickwork boundaries, and odd-length CSS output blocks such as $\mathrm{[[7,1,3]]}$ or $\mathrm{[[15,1,3]]}$ attached at degree-$1$ boundary nodes where $E^*|_O = Z^{\otimes n} = \bar{Z}$), $E^*$ inflicts an undetected logical phase flip ($|+_L\rangle \mapsto |-_L\rangle$, trace distance $1$).
+  \item \textbf{Universal Vandermonde--Dicke lower bound against multi-round quantum combiners:} Even when $V_{\mathrm{odd}(G)} = \emptyset$, let $1 \le d \le N$ and let $\mathcal{M} : \mathcal{L}((\mathbb{C}^2)^{\otimes d}) \to \mathcal{L}(\mathbb{C}^2 \oplus \mathbb{C}|\mathrm{Abort}\rangle)$ be any circuit-oblivious linear CPTP combiner satisfying $\mathcal{M}(|\psi\rangle\langle\psi|^{\otimes d}) = |\psi\rangle\langle\psi|$ for all pure single-qubit states $|\psi\rangle$. On $|D_1^{(d)}\rangle \coloneqq \frac{1}{\sqrt{d}}\sum_{j=1}^d |0\cdots 1_j \cdots 0\rangle$,
+  \begin{equation}\label{eq:dicke-combiner}
+    \mathcal{M}\!\left(|D_1^{(d)}\rangle\langle D_1^{(d)}|\right) = \left(1 - \frac{1}{d}\right)|0\rangle\langle 0| + \frac{1}{d}|1\rangle\langle 1| \oplus 0_{\mathrm{Abort}}.
+  \end{equation}
+  Flipping one uniformly guessed round $k^* \in_R [N]$ triggers zero test failures with probability $d/N$ and forces orthogonal accepted output weight $\ge \frac{1}{dN} \ge \frac{1}{N^2}$ even at $w = 0$, while i.i.d.\ per-round rotations $e^{-i Y/(2\sqrt{N})}$ pass all $N-d$ tests with probability $\ge 3/4$ and induce $\Omega(N^{-1/2})$ output trace error.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+\emph{(a)} Instructing server measurements on $W \cap O \neq \emptyset$ in test rounds while leaving $O$ unmeasured in computation rounds distinguishes round types with probability $1$. Thus $W \subseteq V \setminus O$ and $N_G^{\mathrm{odd}}(W) = \emptyset$. For every $v \in O$, $v \notin W$ excludes $X_v, Y_v$ from $S_W$, and $|N_G(v) \cap W| \equiv 0 \pmod 2$ cancels $Z_v$, so $\supp(S_W) \subseteq V \setminus O$. Any CPTP deviation on $O$ after $\mathrm{CZ}_G$ commutes with all measurements on $V \setminus O$ and is detected with probability $0$.
+
+\emph{(b)} Splitting degree sums over $w \in W$ into internal edges of $G[W]$ and cut edges to $V \setminus W$ gives
+\[
+  \sum_{w \in W} \deg_G(w) = 2\bigl|E(G[W])\bigr| + \sum_{u \in V \setminus W} \bigl|N_G(u) \cap W\bigr| \equiv 0 + 0 = 0 \pmod 2
+\]
+whenever $N_G^{\mathrm{odd}}(W) = \emptyset$. Since $\deg_G(w) \bmod 2 = \mathbf{1}[w \in V_{\mathrm{odd}(G)}]$, $|W \cap V_{\mathrm{odd}(G)}|$ is even, so $E^*$ flips an even number of $X$-outcomes on $W$ and passes every test in $\mathcal{W}$ with probability $1$. By~\cite{KKL25}, Lemma~2, $E^*|G\rangle\langle G|(E^*)^\dagger = F_V(|G\rangle\langle G|)$ reflects all Pauli-$Z$ components. On unmeasured outputs $O$, interior $Z$ factors leave $X$--$Y$ outcome statistics on $V \setminus O$ unchanged (\cite{KKL25}, Lemma~1), whereas on a 2-vertex wire ($0\text{---}1$, $\varphi(0)=0$) or an odd-length CSS output block ($n$ odd) with degree-$1$ output terminals, $E^*$ flips $|+\rangle \mapsto -|-\rangle$ or applies $Z^{\otimes n} = \bar{Z}$ ($|+_L\rangle \mapsto |-_L\rangle$, trace distance $1$).
+
+\emph{(c)} Let $|u_{t,m}\rangle \coloneqq |0\rangle + i^m t|1\rangle$ ($t \in \mathbb{R}$, $m \in \{0,1,2,3\}$) and $|\psi_{t,m}\rangle \coloneqq (1+t^2)^{-1/2}|u_{t,m}\rangle$. In $R_4(t) \coloneqq \frac{1}{4}\sum_{m=0}^3 (|u_{t,m}\rangle\langle u_{t,m}|)^{\otimes d}$, the phase average $\frac{1}{4}\sum_{m=0}^3 i^{m(|x|-|y|)}$ kills all pairs $(x, y) \in \{0,1\}^d \times \{0,1\}^d$ except $|x| \equiv |y| \pmod 4$. Whenever $w \equiv w' \pmod 4$, $w + w'$ is even, so $R_4(\sqrt{s}) = \sum_{r=0}^d s^r C_r$ is a degree-$d$ polynomial in $s = t^2$. For $r = 1$ ($w + w' = 2$ and $w \equiv w' \pmod 4$), the unique solution is $(w, w') = (1, 1)$, giving $C_1 = d\,|D_1^{(d)}\rangle\langle D_1^{(d)}|$. By linearity and pure-state correctness of $\mathcal{M}$,
+\[
+  \sum_{r=0}^d s^r \mathcal{M}(C_r) = (1 + s)^{d-1}\bigl(|0\rangle\langle 0| + s|1\rangle\langle 1|\bigr) \oplus 0_{\mathrm{Abort}} \qquad (\forall s \ge 0).
+\]
+Inverting the $(d+1)\times(d+1)$ Vandermonde system at $s_u = u^2$ ($u = 0, \dots, d$) equates $s^1$ coefficients: $d\,\mathcal{M}(|D_1^{(d)}\rangle\langle D_1^{(d)}|) = (d-1)|0\rangle\langle 0| + |1\rangle\langle 1| \oplus 0_{\mathrm{Abort}}$, proving~\eqref{eq:dicke-combiner}. When the server flips round $k^* \in_R [N]$ from $|0\rangle$ to $|1\rangle$, the event $k^* \in C$ has probability $d/N$, triggers zero test failures, and presents $\sigma_{\mathrm{att}} = \frac{1}{d}\Pi_{\mathrm{wt}=1} \succeq \frac{1}{d}|D_1^{(d)}\rangle\langle D_1^{(d)}|$ to $\mathcal{M}$, forcing $\langle 1|\rho_{\mathrm{out}}|1\rangle \ge \frac{d}{N}\cdot \frac{1}{d^2} = \frac{1}{dN} \ge \frac{1}{N^2}$. Under i.i.d.\ output rotations $e^{-i Y/(2\sqrt{N})}$, each test fails with probability $\le 1/(4N)$, so all $N-d$ tests pass with probability $\ge 3/4$ while $\mathcal{M}$ outputs $e^{-i Y/(2\sqrt{N})}|0\rangle$ at trace distance $\sin(1/(2\sqrt{N}))$.
+\end{proof}
+
+\section{Leak- and Fault-Tolerant 10-State RSP on \texorpdfstring{$\mathrm{[[15, 1, 3]]}$}{[[15, 1, 3]]}}\label{sec:safersp}
+
+By Eastin--Knill~\cite{EK09}, $H$ is non-transversal on $\mathrm{[[15, 1, 3]]}$ while $T$ is non-transversal on $\mathrm{[[7, 1, 3]]}$, and \texttt{Resource~5} requires a single fixed circuit structure for all $10$ states in $\Phi_{10}$. We solve both problems on $\mathcal{C}_{15} = \mathrm{[[15, 1, 3]]}$ via secret-shared transversal conditional $\mathrm{SWAP}$.
+
+\subsection{Structure and Dual Measurement Distances of \texorpdfstring{$\mathcal{C}_{15}$}{C15}}
+
+Index physical wires $j \in [15]$ by the nonzero 4-bit vectors $v^{(j)} \in \mathbb{F}_2^4 \setminus \{0\}$. Set $(H_X)_{a,j} = v_a^{(j)}$ ($4 \times 15$, $\rank 4$) and $H_Z$ ($10 \times 15$, $\rank 10$) to the $4$ rows $v_a^{(j)}$ plus the $6$ quadratic rows $v_a^{(j)} v_b^{(j)}$ ($1 \le a < b \le 4$), with logical operators $\bar{X} = X^{\otimes 15}$ and $\bar{Z} = Z^{\otimes 15}$.
+
+\begin{lemma}[Dual Distances, Zero-Phase Transversal $\bar{Z}(\theta)$, Single-Wire Decoupling, and 34-$\mathrm{CNOT}$ Unencoding]\label{lem:rm15}
+The CSS code $\mathcal{C}_{15} = \mathrm{CSS}(H_X, H_Z)$ encodes $1$ logical qubit and satisfies:
+\begin{enumerate}[label=(\arabic*),leftmargin=1.8em,itemsep=2pt]
+  \item $H_X H_Z^\top \equiv 0 \pmod 2$. Transversal physical $Z$-outcomes lie in $H_Z^\perp = \mathrm{RM}(1,4)^* = \operatorname{span}\{1^{15}, H_X\}$ of minimum distance $d_X = d(H_Z^\perp) = 7$ (correcting up to $3$ $X$-flips), and transversal physical $X$-outcomes lie in $H_X^\perp = \mathrm{RM}(2,4)^* = \operatorname{span}\{1^{15}, H_Z\}$ of minimum distance $d_Z = d(H_X^\perp) = 3$ (correcting $1$ $Z$-flip); hence $d(\mathcal{C}_{15}) = 3$.
+  \item Every $x \in \operatorname{span}(H_X)$ has $|x| \in \{0, 8\}$ ($|x| \equiv 0 \pmod 8$) and every $y \in 1^{15} \oplus \operatorname{span}(H_X)$ has $|y| \in \{7, 15\}$ ($|y| \equiv 7 \equiv -1 \pmod 8$). Thus for all $\theta = j\pi/4 \in \Theta$, $Z(-\theta)^{\otimes 15}|\mu_L\rangle = e^{i\mu\theta}|\mu_L\rangle$ ($\mu \in \{0, 1\}$), implementing $\bar{Z}(\theta)$ with zero global phase.
+  \item For every wire $i \in [15]$ and $\mu, \nu \in \{0, 1\}$, $\Tr_{\neq i}(|\mu_L\rangle\langle \nu_L|) = \delta_{\mu,\nu}(I_2/2)$, inducing the Stinespring Bell factorization $V_{\mathrm{code}}|\mu\rangle = (I_i \otimes W_i)(|\mu\rangle_{\mathrm{log}} \otimes |\Phi^+\rangle_{i,i'})$.
+  \item Reduced row-echelon elimination on $H_X$ (4 stabilizer pivots $P_{\mathrm{stab}}$) and $1^{15} \bmod \operatorname{span}(H_X)$ (logical pivot $p_{\mathrm{log}}$) yields an explicit 34-$\mathrm{CNOT}$ zero-Hadamard encoder $U_{\mathrm{enc}}$, whose reverse $U_{\mathrm{enc}}^\dagger$ unencodes $\overline{|\psi\rangle}$ onto wire $p_{\mathrm{log}}$.
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+Every nonzero linear functional on $\mathbb{F}_2^4 \setminus \{0\}$ has weight $8$, giving $|x| \in \{0, 8\}$ on $\operatorname{span}(H_X)$, $|x \oplus 1^{15}| \in \{15, 7\}$, $\rank(H_X)=4$, $d(H_Z^\perp)=7$, and~(2). Quadratic products $v_a v_b$ have weight $4$ and triple products $v_a v_b v_c$ have weight $2$, so $H_X H_Z^\top \equiv 0 \pmod 2$. No weight-$1$ or weight-$2$ vector lies in $H_X^\perp$ because $v^{(j)} \neq 0$ are distinct, whereas $e_1 \oplus e_2 \oplus e_3$ ($v^{(1)} \oplus v^{(2)} \oplus v^{(3)} = 0$) has weight $3$, lies in $H_X^\perp$, and has odd overlap with $1^{15}$ (outside $\operatorname{span}(H_Z)$, whose generators all have even weight), proving $d_Z = d(H_X^\perp) = 3$. In $\Tr_{\neq i}(|\mu_L\rangle\langle \nu_L|)$, agreement outside wire $i$ implies $|x \oplus y| \le 1 < d(H_Z^\perp) = 7$, forcing $x = y$ ($\mu = \nu$), and the surjectivity of $x \mapsto x_i$ on $\operatorname{span}(H_X)$ splits the $16$ codewords evenly ($8$ with $x_i=0$, $8$ with $x_i=1$), yielding~(3) and $W_i$ by Schmidt purification. Counting off-pivot ones in the 4 RREF rows of $H_X$ ($4 \times 7 = 28$) plus $1^{15} \bmod \operatorname{span}(H_X)$ ($7 - 1 = 6$) gives $34$ $\mathrm{CNOT}$s in~(4).
+\end{proof}
+
+\subsection{Safe Transversal Gadgets, 3-Round Steane \texorpdfstring{$\text{1-EC}$}{1-EC}, and Threshold \texorpdfstring{$p_*$}{p*}}
+
+Recall from~\cite{KLMO25}, \S 4.2.2--4.2.3 that a $\text{1-SafeRec}$ consists of $\text{1-SafeGa}$ followed by two consecutive $\text{1-EC}$ blocks per output block; a $\text{k-SafeRec}$ recursively replaces each $\text{0-Ga}$ by its $\text{1-SafeRec}$; and a $\text{k-exSafeRec}$ prepends the leading $\text{k-EC}$s. A $\text{k-SafeRec}$ is \emph{accurate and private} (Definition~4.10 of~\cite{KLMO25}) if sweeping the ideal full $k$-decoder $D^{(k)}$ past it yields the ideal logical gate on $\mathcal{H}_{\mathrm{log}}$ tensored with a parameter-independent CPTP map on the syndrome and adversarial registers.
+
+\begin{itemize}[leftmargin=1.6em,itemsep=2pt]
+  \item $\textbf{1-SafeZ}(\theta)$ ($\theta \in \Theta$): For $i \in [15]$, sample $\alpha_i \leftarrow U(\Theta)$, set $\beta_i = (-\theta - \alpha_i) \bmod 2\pi$, and apply $0\text{-}Z(\beta_i) \circ 0\text{-}Z(\alpha_i)$ on wire $i$.
+  \item $\textbf{1-SafeX}(b)$ ($b \in \{0, 1\}$): For $i \in [15]$, sample $u_i \leftarrow U(\{0, 1\})$, set $v_i = b \oplus u_i$, and apply $0\text{-}X(v_i) \circ 0\text{-}X(u_i)$ on wire $i$.
+  \item $\textbf{1-SafeSWAP}(c)$ ($c \in \{0, 1\}$ on blocks $A, B$): For $i \in [15]$, sample $u_i \leftarrow U(\{0, 1\})$, set $v_i = c \oplus u_i$, and apply $0\text{-}\mathrm{SWAP}(v_i) \circ 0\text{-}\mathrm{SWAP}(u_i)$ on $(A_i, B_i)$.
+  \item \textbf{Uniform 6-location 10-state $\textbf{k-FullSafeRSP}(c, b, \theta)$:} Simulate at level $k$ the 6-location circuit preparing $|+\rangle_A$ ($1$ loc) and $|0\rangle_B$ ($1$ loc), applying $\mathrm{SWAP}_{A,B}(c)$ ($2$ locs, discarding $B$ locally), $X_A(b)$ ($1$ loc), and $Z_A(\theta)$ ($1$ loc). Inputs $(0, 0, \theta)$ yield $|+_\theta\rangle$ ($\theta \in \Theta$) and $(1, b, 0)$ yield $|b\rangle$ ($b \in \{0, 1\}$).
+  \item \textbf{Uniform 3-gate $S_3$ routing $\textbf{k-SafeRoute3}(c_1, c_2, c_3)$:} Apply sequentially $k\text{-}\mathrm{SafeSWAP}_{1,2}(c_1)$, $k\text{-}\mathrm{SafeSWAP}_{2,3}(c_2)$, and $k\text{-}\mathrm{SafeSWAP}_{1,2}(c_3)$, surjecting onto all $6$ permutations of $S_3$.
+\end{itemize}
+
+\paragraph{Constructive 3-round majority Steane $\text{1-EC}$ and server $\text{1-H}$.} Each of the two CSS halves of $\text{1-EC}$ runs $3$ non-postselected rounds: in Half~1 ($X$-recovery), round $r$ encodes $A^{(r)}$ in $|0_L\rangle$ and $V^{(r)}$ in $|+_L\rangle$ ($83$ locations each), applies $15$ $\mathrm{CNOT}(V^{(r)} \to A^{(r)})$ ($30$ locs), measures $V^{(r)}$ in $X$ ($15$ locs), sets $\mathrm{flag}_r = 1$ unless \emph{both} $H_X$ and logical $\bar{X} = 1^{15}$ parities vanish (eliminating weight-$3$ $\bar{Z}_L$ hook errors), and if $\mathrm{flag}_r = 0$ applies $15$ $\mathrm{CNOT}(\mathrm{Data} \to A^{(r)})$ ($30$ locs) and measures $A^{(r)}$ in $Z$ ($15$ locs), followed by 2-of-3 majority single-qubit $X_q$ recovery ($15$ locs); Half~2 runs the dual check ($V^{(r)}$ checking both $H_Z$ and $\bar{Z} = 1^{15}$ parities). This gives $N_{1\text{-}\mathrm{EC}} = 2(3 \times 256 + 15) = 1{,}566$ locations. Server Hadamard teleportation $\langle \pm|_1 S_1 \mathrm{CNOT}_{2\to 1} S_1(|\psi\rangle_1 |+\rangle_2)$ with a 2-attempt verified $|+_L\rangle$ ancilla uses $N_{1\text{-}H\text{-}\mathrm{exSafeRec}} = 3 \times 1{,}566 + 527 = 5{,}225$ locations, whereas the largest $\text{1-exSafeRec}$ ($\text{1-SafeSWAP}$) has $N_{\max} = 6 \times 1{,}566 + 60 = 9{,}456$ locations and $A = \binom{9456}{2} = 44{,}703{,}240$ location pairs.
+
+\begin{theorem}[Accuracy, Stinespring Privacy, and Constructive Threshold]\label{thm:safersp}
+Set $p_* \coloneqq 1 / 44{,}703{,}240$. For any $p_c < p_*$:
+\begin{enumerate}[label=(\arabic*),leftmargin=1.8em,itemsep=2pt]
+  \item The 3-round majority Steane $\text{1-EC}$ circuit satisfies \emph{(P0)--(P2)} across all single-fault locations, and $\text{1-SafeSWAP}(c)$, $\text{1-SafeX}(b)$, and $\text{1-SafeZ}(\theta)$ satisfy \emph{(P3)--(P4)}.
+  \item Every good $\text{k-exSafeRec}$ ($k \ge 1$) of $\text{k-SafeSWAP}(c)$, $\text{k-SafeX}(b)$, and $\text{k-SafeZ}(\theta)$ is accurate and private (even if a single compromised physical 2-qubit $\text{0-SWAP}$ exposes both wires $(A_i, B_i)$ simultaneously to an adversary entangled with an external reference).
+  \item At level $k \ge 1$, $p_c^{(k)} \le p_*(p_c/p_*)^{2^k}$, and $\text{k-FullSafeRSP}$ $\varepsilon_{\mathrm{RSP}}^{(k)}$-constructs the 10-state Level-$k$ RSP Resource (with syndromes in $\mathcal{H}_{\mathrm{synd}}^{\mathrm{corr},(k)}$) within $\varepsilon_{\mathrm{RSP}}^{(k)} \le 12\,p_*(p_c/p_*)^{2^k}$.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+Part~(1) holds by exhaustive $\mathbb{F}_2$-symplectic enumeration over all $45$ single-qubit input errors and all $9{,}270$ single-fault configurations, combined with wire-by-wire transversality. For~(2), by the inductive decoder-sweeping lemma (\cite{KLMO25}, Lemma~4.13), it suffices to check a good $\text{1-exSafeRec}$ ($\le 1$ compromised location) of $\text{1-SafeSWAP}(c)$ on an arbitrary entangled input $|\Psi\rangle_{R, A_{\mathrm{log}}, B_{\mathrm{log}}, E_0}$. If the fault is in a leading $\text{1-EC}$ (say wire $i$ of $A$), Lemma~\ref{lem:rm15}(3) pairs wire $a_i$ with $a_{i'}$ inside $A$; fault-free $\overline{\mathrm{SWAP}}^c$ keeps $(a_i, a_{i'})$ in the same output block ($A$ if $c=0$, $B$ if $c=1$), and the fault-free trailing $\text{1-EC}$s trace out $(a_i, a_{i'})$ into discarded verifier ancillas and reset both syndromes to $|0\rangle$ independently of $c$. If the fault is in $0\text{-}\mathrm{SWAP}(u_i)$ or $0\text{-}\mathrm{SWAP}(v_i)$, the leaked share ($u_i$ or $v_i = c \oplus u_i$) is uniform on $\{0, 1\}$ independently of $c$; by Lemma~\ref{lem:rm15}(3), $(A_i, B_i)$ is half of $|\Phi^+\rangle_{a_i, a_{i'}} \otimes |\Phi^+\rangle_{b_i, b_{i'}}$ (state $|\Psi\rangle\langle\Psi| \otimes I_4/4$, swap-invariant), and any joint adversarial map on $(E_0, A_i, B_i)$ affects only wire $i$ of $A$ and wire $i$ of $B$, which the fault-free trailing $\text{1-EC}$s decouple and reset to $|0\rangle$ with zero $c$-dependence. A fault in the first trailing $\text{1-EC}$ leaves $c$ unleaked and $\le 1$ error corrected by the second trailing $\text{1-EC}$; a fault in the second trailing $\text{1-EC}$ acts on an all-zero incoming syndrome via unparametrized stabilizer checks commuting with $\mathcal{H}_{\mathrm{log}}$, producing a $c$-independent sparse syndrome in $\mathcal{H}_{\mathrm{synd}}^{\mathrm{corr},(1)}$. Part~(3) follows from $p_c^{(1)} \le A p_c^2$, $p_c^{(k+1)} \le A(p_c^{(k)})^2 \implies p_c^{(k)} \le p_*(p_c/p_*)^{2^k}$ ($p_* = A^{-1}$), and union-bounding over $L_{\mathrm{RSP}} = 6$ locations (\cite{KLMO25}, Theorem~4.16).
+\end{proof}
+
+\section{Two-Layer Protocol \texorpdfstring{$\Pi_{\mathrm{EncOut}}^{(r, k)}$}{Pi\_EncOut} and Main Affirmative Theorem}\label{sec:protocol}
+
+\subsection{Protocol Construction}
+
+Given security parameter $\eta \ge 1$, $p_c < p_* = 1 / 44{,}703{,}240$, and an $m$-qubit Clifford+$T$ circuit $C$ of size $|C|$:
+\begin{enumerate}[leftmargin=1.6em,itemsep=2pt]
+  \item \textbf{Inner blind verification layer on a degree-$3$ brickwork graph:} Set $r \coloneqq \lceil \log_2(14\eta)\rceil + 4 = \Theta(\log\eta)$ (independent of $|C|$, with $2^{r-1} \ge 112\eta$). Compile $C$ into an $r$-level $\mathcal{C}_{15}^{\otimes r}$ circuit $C_{\mathrm{inner}}$ with recursive Steane $\text{r-EC}$ syndrome extractions and \emph{classical Pauli-frame tracking}, embedded on a Broadbent--Fitzsimons--Kashefi~\cite{BFK09} brickwork graph $G = (V(G), E(G), I_{\mathrm{base}}, O_{\mathrm{base}})$ ($|O_{\mathrm{base}}| = m \cdot 15^r$). Every vertex $(w, t)$ of $G$ has at most $2$ horizontal edges and $1$ vertical brick edge, so $\max_{u \in V(G)} \deg_G(u) = c = 3$ ($2c + 1 = 7$), and every syndrome measurement is compiled via $H$ plus an $X$-basis ($\phi = 0$) measurement (zero $Z$-basis server measurements). Because an active $X$-frame bit does not commute passively past $T = Z(\pi/4)$ ($T X T^\dagger = e^{-i\pi/4} S X$, i.e.\ $J(\alpha)X = e^{i\alpha} Z J(-\alpha)$), before each logical $\bar{T}$ layer the verifier decrypts the preceding $\text{r-EC}$ syndrome bits $s_u = b_u \oplus r_u$, decodes the active $\mathcal{C}_{15}^{\otimes r}$ Pauli frame $(f_X, f_Z)$ in polynomial classical time, and updates the MBQC angle to
+  \begin{equation}\label{eq:adaptive-angle}
+    \phi'_u \coloneqq (-1)^{s_X^{\mathrm{flow}}(u) \oplus f_X(u)}\,\phi_u + \bigl(s_Z^{\mathrm{flow}}(u) \oplus f_Z(u)\bigr)\pi \pmod{2\pi} \;\in\; \Theta,
+  \end{equation}
+  sending $\delta_u = \phi'_u + \theta_u + r_u\pi \pmod{2\pi}$ ($\theta_u \leftarrow U(\Theta)$), which remains uniform on $\Theta$.
+  \item \textbf{Dotted-Triple-Graph $DT(G)$ embedding and outer level-$k$ execution:} Construct $DT(G)$~\cite{KW17} ($|V(DT(G))| = 3|V(G)| + 9|E(G)| \le 30|V(G)|$), sample independent local trap-colourings $\pi_v \in S_3$ on each primary triple $P_v$, dummy bits $d_u$ ($u \in D$), and keys $(\theta_u, r_u)$, and choose $k \coloneqq \lceil \log_2 \frac{\log(8 M_{\mathrm{tot}} p_* / 2^{-\eta})}{\log(p_* / p_c)}\rceil = \Theta(\log(\eta + \log |C|))$. The verifier streams one level-$k$ $\mathcal{C}_{15}^{\otimes k}$ block per vertex of $DT(G)$ via $\text{k-FullSafeRSP}$ (using $2 \cdot 15^k$ online qubits); the server entangles along $E(DT(G))$ via level-$k$ $\overline{\mathrm{CZ}}$, measures non-output blocks in $|\pm_{\delta_u}\rangle_L$, and returns $\{P_v : v \in O_{\mathrm{base}}\}$.
+  \item \textbf{Leak-free output routing, trap check, and zero-Hadamard inner unencoding:} On each $P_v$ ($v \in O_{\mathrm{base}}$), the verifier applies $\text{k-SafeRoute3}(\pi_v)$, discards $p_{\mathrm{dum}}^v$, applies $\text{k-SafeZ}(-\theta_t)$ plus transversal level-$k$ $\bar{X}$-measurement on $p_{\mathrm{trap}}^v$ to get $b_t$, and applies $\text{k-SafeZ}(z_v\pi - \theta_v)$ and $\text{k-SafeX}(a_v)$ on $p_{\mathrm{comp}}^v$. She computes $\mathrm{acc} \coloneqq \bigwedge_{t \in T}[b_t = r_t]$ (a function \emph{solely} of the disconnected traps $T$), outputting $|\mathrm{Abort}\rangle\langle\mathrm{Abort}|$ if $\mathrm{acc} = 0$. If $\mathrm{acc} = 1$, she executes $\mathrm{Dec}_{\mathcal{C}_{15}^{\otimes r}}^{(k)}$ across levels $\ell = r, \dots, 1$ using \emph{zero} $\text{1-H}$ gadgets: at each level $\ell$, one inner Steane $\text{1-EC}$ pass uses unparametrized level-$k$ $|0_L\rangle, |+_L\rangle$ ancillas, transversal $\overline{\mathrm{CNOT}}$s, and transversal logical $\bar{Z}, \bar{X}$ measurements ($d(H_Z^\perp)=7$, $d(H_X^\perp)=3$, Lemma~\ref{lem:rm15}(1)), applies the decoded inner Pauli recovery via $\text{k-SafeX}(b_{X,i})$ and $\text{k-SafeZ}(b_{Z,i}\pi)$, and unencodes via the reversed 34-$\mathrm{CNOT}$ circuit $(U_{\mathrm{enc}}^\dagger)^{(k)}$ (Lemma~\ref{lem:rm15}(4)), outputting $m$ clean level-$k$ $\mathcal{C}_{15}^{\otimes k}$ logical blocks.
+\end{enumerate}
+
+\subsection{Main Theorem and Composable Security Proof}
+
+\begin{theorem}[Positive Physical Error Threshold and Composable Coherent Security]\label{thm:main}
+Let $p_* = 1 / 44{,}703{,}240 > 0$. For every $p_c \in [0, p_*)$, honest rate $p_{\mathrm{phys}} \in [0, p_c]$, security parameter $\eta \ge 1$, and classically specified $m$-qubit Clifford+$T$ circuit $C$ of size $|C|$:
+\begin{enumerate}[label=(\arabic*),leftmargin=1.8em,itemsep=2pt]
+  \item \textbf{Positive honest threshold:} Under local stochastic physical faults at rate $\le p_c < p_*$ on both verifier and server, honest execution accepts with probability $\ge 1 - 2^{-\eta}$ and outputs $m$ level-$k$ $\mathcal{C}_{15}^{\otimes k}$ blocks decoding under $(D^{(k)})^{\otimes m}$ to exact $U_C|0^m\rangle$ with syndromes in $(\mathcal{H}_{\mathrm{synd}}^{\mathrm{corr},(k)})^{\otimes m}$.
+  \item \textbf{Composable malicious-server security and joint output constraint:} Against an arbitrary malicious server (controlling \texttt{Resource~5} on the verifier at rate $p_c < p_*$), $\Pi_{\mathrm{EncOut}}^{(r, k)}$ $\varepsilon_{\mathrm{AC}}$-constructs $\mathcal{S}_{\mathrm{SDQC\text{-}EncOut}}^{(k)}$ in Abstract Cryptography with
+  \begin{equation}\label{eq:eps-ac}
+    \varepsilon_{\mathrm{AC}}(\eta) \le 4\sqrt{2}\left(\frac{8}{9}\right)^{8\eta} + \frac{1}{2^{\eta - 1}} = O\bigl(2^{-0.67\,\eta}\bigr) = \negl(\eta),
+  \end{equation}
+  polynomial total physical complexity $\poly(|C|, \eta)$, and online streaming verifier memory $2 \cdot 15^k = \poly(\eta, \log |C|)$ (plus $O(m \cdot 15^{r+k})$ output workspace independent of $|C|$), jointly constraining the accepted logical output with any correlated external quantum register $R$.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+\emph{(1)} By Theorem~\ref{thm:safersp}(3) and our choice of $k$, the union-bound probability that any of the $M_{\mathrm{tot}}$ extended rectangles on the honest verifier or server is bad is $\le M_{\mathrm{tot}} p_*(p_c/p_*)^{2^k} \le 2^{-\eta}/8 < 2^{-\eta}$. When all extended rectangles are good, every dummy isolates every trap $t \in T$ in $|+_{\theta_t + r_t\pi}\rangle_L$ ($b_t = r_t$, $\mathrm{acc} = 1$), $C_{\mathrm{inner}}$ and $\mathrm{Dec}_{\mathcal{C}_{15}^{\otimes r}}^{(k)}$ execute with zero outer logical errors to produce $U_C|0^m\rangle$, and the final $k$-good $\text{k-EC}$ leaves output syndromes in $(\mathcal{H}_{\mathrm{synd}}^{\mathrm{corr},(k)})^{\otimes m}$.
+
+\emph{(2)} First, replacing all $L_{\mathrm{V,tot}} \le M_{\mathrm{tot}}$ unencoded verifier gadgets by an ideal level-$k$ wrapper $\widetilde{\pi}_V$ (Theorem~\ref{thm:safersp}(2)--(3)) shifts the real/ideal comb distance by at most $\varepsilon_{\mathrm{FT}}^{(k)} \le 2 L_{\mathrm{V,tot}} p_*(p_c/p_*)^{2^k} \le 2^{-\eta}/4$ and reduces the interaction between $\widetilde{\pi}_V$ and the server to the logical single-qubit $DT(G)$ protocol. Second, by causal commutation and QOTP twirling~\cite{FK17,KW17}, any server attack reduces to a convex combination of Pauli deviations $\sigma$ on $DT(G)$. Since a bad $0$-exRec has $\ge 1$ fault and a bad $(\ell+1)$-exRec contains $\ge 2$ disjoint bad $\ell$-exRecs, any bad $r$-exRec on $G$ requires $\ge 2^r$ primary/measurement errors; as each added-vertex error on $A(D(G))$ maps to $\le 2$ primary neighbors on $G$, any deviation affecting $< 2^{r-1}$ base-locations of $D(G)$ causes zero bad $r$-exRecs and is \emph{strictly corrected} by $\mathrm{Dec}_{\mathcal{C}_{15}^{\otimes r}}$ to exact $U_C|0^m\rangle$. Any deviation affecting $\ge 2^{r-1}$ base-locations hits at least $d_{\mathrm{ICL}} \ge \lceil 2^{r-1}/(2c+1)\rceil = \lceil 2^{r-1}/7\rceil \ge 16\eta$ independently colourable locations (\cite{KW17}, Theorem~1). Per independent location, trap survival is $\le 8/9$ on measured added nonets, $\le 2/3$ on measured primary triples, and $\frac{2}{3} + \frac{1}{3}\cdot\frac{1}{2} = \frac{5}{6} < \frac{8}{9}$ on output primary triples (\cite{KW17}, Eq.~(22)), bounding erroneous acceptance by $\varepsilon_{\mathrm{incorrect}} \le (8/9)^{16\eta}$ and trace-distance local-verifiability by $\varepsilon_{\mathrm{ver}} \le \sqrt{\varepsilon_{\mathrm{incorrect}}} \le (8/9)^{8\eta}$ (\cite{DFPR14}, Lemma~C.1). Third, all transmitted angles $\delta_u$ (including~\eqref{eq:adaptive-angle}) are uniform on $\Theta$ ($\varepsilon_{\mathrm{bl}} = 0$), and $\mathrm{acc}$ depends solely on the dummy-isolated traps $T$ ($\varepsilon_{\mathrm{ind}} = 0$). By~\cite{DFPR14}, Corollary~6.9 ($N_{\mathrm{in}} = 1$ for classical circuit input $C$), running $\pi_V$ on a dummy circuit $C_0$ of size $\ell_C$ to extract $(c_{\mathrm{abort}}, \sigma_{\mathrm{synd}})$ constructs $\mathcal{S}_{\mathrm{SDQC\text{-}EncOut}}^{(k)}$ within $4\sqrt{2}\,\varepsilon_{\mathrm{ver}} + 2\varepsilon_{\mathrm{FT}}^{(k)}$, proving~\eqref{eq:eps-ac}.
+\end{proof}
+
+\begin{remark}[Entangled Quantum Inputs and Verification Scope]
+Encrypting an $m$-qubit level-$k$ encoded input entangled with $R$ ($N_{\mathrm{in}} = 2^m$) via $\text{k-SafeZ}$ and $\text{k-SafeX}$ and setting $r = \lceil \log_2(14(\eta + 2m))\rceil + 5$ extends Theorem~\ref{thm:main} to full quantum-input/output SDQC via~\cite{DFPR14}, Theorem~6.7. All $22$ discrete algebraic, graph-parity, Vandermonde--Dicke, $\mathrm{[[15,1,3]]}$ dual-distance/decoupling, secret-sharing, and threshold theorems are machine-checked in Lean~4.35.0 (\texttt{lean/PC14701/}, zero \texttt{sorry}), paired with standalone Python verification (\texttt{verify\_pc14701.py}, Suites P1--P7 and Controls N1--N6).
+\end{remark}
+
+\begin{thebibliography}{99}\setlength{\itemsep}{2pt}\small
+\bibitem{ABOEM17} D.~Aharonov, M.~Ben-Or, E.~Eban, and U.~Mahadev, \emph{Interactive Proofs for Quantum Computations}, \texttt{arXiv:1704.04487} (2017).
+\bibitem{AGP06} P.~Aliferis, D.~Gottesman, and J.~Preskill, \emph{Quantum accuracy threshold for concatenated distance-3 codes}, Quantum Inf.\ Comput.\ \textbf{6}(2), 97--165 (2006), \texttt{arXiv:quant-ph/0504218}.
+\bibitem{BFK09} A.~Broadbent, J.~Fitzsimons, and E.~Kashefi, \emph{Universal blind quantum computation}, in Proc.\ 50th IEEE FOCS, pp.~517--526 (2009), \texttt{arXiv:0807.4154}.
+\bibitem{DFPR14} V.~Dunjko, J.~F.~Fitzsimons, C.~Portmann, and R.~Renner, \emph{Composable security of delegated quantum computation}, in ASIACRYPT 2014, LNCS vol.~8874, pp.~406--425 (2014), \texttt{arXiv:1301.3662}.
+\bibitem{EK09} B.~Eastin and E.~Knill, \emph{Restrictions on Transversal Encoded Quantum Gate Sets}, Phys.\ Rev.\ Lett.\ \textbf{102}, 110502 (2009), \texttt{arXiv:0811.4262}.
+\bibitem{FH17} K.~Fujii and M.~Hayashi, \emph{Verifiable fault-tolerance in measurement-based quantum computation}, Phys.\ Rev.\ A \textbf{96}, 030301 (2017), \texttt{arXiv:1610.05216}.
+\bibitem{FK17} J.~F.~Fitzsimons and E.~Kashefi, \emph{Unconditionally verifiable blind quantum computation}, Phys.\ Rev.\ A \textbf{96}, 012303 (2017), \texttt{arXiv:1203.5217}.
+\bibitem{KKL24} T.~Kapourniotis, E.~Kashefi, D.~Leichtle, L.~Music, and H.~Ollivier, \emph{Unifying quantum verification and error-detection: Theory and tools for optimisations}, Quantum Sci.\ Technol.\ \textbf{9}(3), 035036 (2024), \texttt{arXiv:2206.00631}.
+\bibitem{KKL25} T.~Kapourniotis, E.~Kashefi, D.~Leichtle, L.~Music, and H.~Ollivier, \emph{Asymmetric quantum secure multi-party computation with weak clients against dishonest majority}, Quantum Sci.\ Technol.\ \textbf{10}(2), 025015 (2025), \texttt{arXiv:2303.08865}.
+\bibitem{KLMO24} E.~Kashefi, D.~Leichtle, L.~Music, and H.~Ollivier, \emph{Verification of Quantum Computations without Trusted Preparations or Measurements}, \texttt{arXiv:2403.10464} (2024).
+\bibitem{KLMO25} T.~Kapourniotis, D.~Leichtle, L.~Music, and H.~Ollivier, \emph{Plugging Leaks in Fault-Tolerant Quantum Computation and Verification}, \texttt{arXiv:2510.03227} (2025; v2, 2026).
+\bibitem{KW17} E.~Kashefi and P.~Wallden, \emph{Optimised resource construction for verifiable quantum computation}, J.\ Phys.\ A: Math.\ Theor.\ \textbf{50}, 145306 (2017), \texttt{arXiv:1510.07408}.
+\bibitem{MR11} U.~Maurer and R.~Renner, \emph{Abstract cryptography}, in Proc.\ ICS 2011, pp.~1--21, Tsinghua University Press (2011).
+\bibitem{Oll26} H.~Ollivier, \emph{Verification of Quantum Computations: Hardware-Efficient Security Proofs}, HDR Manuscript, \texttt{arXiv:2607.03983} (2026).
+\end{thebibliography}
+
+\end{document}
