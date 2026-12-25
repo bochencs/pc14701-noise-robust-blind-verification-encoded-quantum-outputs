@@ -2,8 +2,9 @@
 """Standalone pure-stdlib verification suite for PC-14701:
 Noise-robust blind verification with encoded quantum outputs.
 
-Executes 7 positive mathematical verification suites (P1-P7) and 6 adversarial
-negative tamper controls (N1-N6) using only the Python 3.9+ standard library:
+Executes 8 positive mathematical verification suites (P1-P5, P5b, P6-P7) and
+6 adversarial negative tamper controls (N1-N6) using only the Python 3.9+
+standard library:
 
   P1. Theorem 1(a)-(b) & Remark 2.1: Empty-odd-neighborhood (N_G^odd(W) = empty)
       I/X/Y stabilizer handshake-cut parity across 5 open MBQC graphs (66
@@ -31,8 +32,20 @@ negative tamper controls (N1-N6) using only the Python 3.9+ standard library:
       recovery on all 105 weight-2 and 455 weight-3 X-inputs) and all 32,768
       Z-inputs, (P1) across all 45 single-qubit Pauli inputs, and (P2) &
       arbitrary-input (P2') across all 9,270 single-fault configurations of the
-      3-round majority Steane 1-EC circuit (N_{1-EC} = 1,566, N_{1-H} = 5,225 <
-      N_max = 9,456, p_* = 1/44703240).
+      3-round majority Steane 1-EC circuit with (|+_L>, |+_L>) ancillas in
+      Half 1 and (|0_L>, |0_L>) ancillas in Half 2 (N_{1-EC} = 1,566, N_{1-H} =
+      5,225 < N_max = 9,456, p_* = 1/44703240).
+  P5b. Theorems 2 & 3 (45-Qubit Quantum Stabilizer-Tableau Verification):
+      Exact pure-stdlib 45-qubit Aaronson-Gottesman CHP stabilizer-tableau
+      simulation (Data D + Ancilla A + Verifier V) verifying deterministic
+      unflagged syndrome extraction (flag = 0 with prob 1.0), (P0), and (P1)
+      across all 6 logical states {|0_L>, |1_L>, |+_L>, |-_L>, |+i_L>, |-i_L>};
+      negative controls catching the random p = 1/2 flag of mismatched
+      (|0_L>, |+_L>) ancillas and logical Z_L failure of intra-block data
+      3-CNOT SWAPs; and single-fault (P2)/(P2') verification of both the outer
+      3-round 1-EC and the inner 4-sequential-round 2-ancilla-slot brickwork
+      1-EC across 1D 3-CNOT-SWAP-routed scratchpad encoders and pre-round
+      fiber-shuttle 3-CNOT SWAPs (A_j <-> D_k, V_j <-> D_k, V_j <-> A_k, k > j).
   P6. Directive 1: Explicit adaptive classical Pauli-frame angle update across
       inner logical T layers (T X = e^{-i*pi/4} X S T => MBQC X/Z-adapted angle
       phi' = (-1)^{s_X} phi + s_Z * pi in Theta) and exact QOTP uniformity of
@@ -57,7 +70,12 @@ import math
 import sys
 
 
+_POP16 = [bin(i).count("1") for i in range(1 << 16)]
+
+
 def popcount(x: int) -> int:
+    if 0 <= x < (1 << 48):
+        return _POP16[x & 0xFFFF] + _POP16[(x >> 16) & 0xFFFF] + _POP16[x >> 32]
     return bin(x).count("1")
 
 
@@ -729,7 +747,7 @@ def simulate_1ec_suite(check_logical_ancilla_parity: bool) -> tuple[int, int, di
         dx, dz = in_x, in_z
         val_sx: list[int] = []
         for r in range(3):
-            ax, az = prep_anc(False, f_spec[2] if (f_spec and f_spec[:2] == ("H1_A", r)) else None)
+            ax, az = prep_anc(True, f_spec[2] if (f_spec and f_spec[:2] == ("H1_A", r)) else None)
             vx, vz = prep_anc(True, f_spec[2] if (f_spec and f_spec[:2] == ("H1_V", r)) else None)
             for q in range(15):
                 if (vx >> q) & 1:
@@ -780,7 +798,7 @@ def simulate_1ec_suite(check_logical_ancilla_parity: bool) -> tuple[int, int, di
 
         val_sz: list[int] = []
         for r in range(3):
-            ax, az = prep_anc(True, f_spec[2] if (f_spec and f_spec[:2] == ("H2_A", r)) else None)
+            ax, az = prep_anc(False, f_spec[2] if (f_spec and f_spec[:2] == ("H2_A", r)) else None)
             vx, vz = prep_anc(False, f_spec[2] if (f_spec and f_spec[:2] == ("H2_V", r)) else None)
             for q in range(15):
                 if (ax >> q) & 1:
@@ -946,6 +964,828 @@ def suite_p5_exhaustive_1ec_threshold() -> dict[str, object]:
 
 
 # ============================================================================
+# P5b. Actual 45-Qubit Aaronson-Gottesman Quantum Stabilizer-Tableau Suite
+# ============================================================================
+
+def commuting_pauli_mul(
+    x1: int, z1: int, r1: int, x2: int, z2: int, r2: int
+) -> tuple[int, int, int]:
+    """Multiply two commuting n-qubit Hermitian Paulis (-1)^r1 P_1 and (-1)^r2 P_2,
+    where single-qubit (x, z) = (0,0)->I, (1,0)->X, (0,1)->Z, (1,1)->Y = i X Z.
+    """
+    plus_mask = (
+        ((x1 & ~z1) & (x2 & z2))
+        | ((x1 & z1) & (~x2 & z2))
+        | ((~x1 & z1) & (x2 & ~z2))
+    )
+    minus_mask = (
+        ((x1 & z1) & (x2 & ~z2))
+        | ((~x1 & z1) & (x2 & z2))
+        | ((x1 & ~z1) & (~x2 & z2))
+    )
+    total_g = popcount(plus_mask) - popcount(minus_mask)
+    assert total_g % 2 == 0, "commuting_pauli_mul called on anticommuting Paulis"
+    return x1 ^ x2, z1 ^ z2, r1 ^ r2 ^ ((total_g // 2) & 1)
+
+
+class StabilizerTableau:
+    """Bit-sliced column-major n-qubit Aaronson-Gottesman CHP stabilizer tableau.
+    Stores each qubit column q in {0..n-1} as a 2n-bit integer across rows 0..2n-1
+    (rows 0..n-1 destabilizers, rows n..2n-1 stabilizers), updating all 2n rows in O(1)
+    bitwise operations per Clifford gate.
+    """
+
+    def __init__(self, n: int) -> None:
+        self.n = n
+        self.all_rows = (1 << (2 * n)) - 1
+        self.destab_mask = (1 << n) - 1
+        self.col_x = [1 << i for i in range(n)]
+        self.col_z = [1 << (n + i) for i in range(n)]
+        self.r_mask = 0
+
+    def clone(self) -> StabilizerTableau:
+        cp = StabilizerTableau.__new__(StabilizerTableau)
+        cp.n = self.n
+        cp.all_rows = self.all_rows
+        cp.destab_mask = self.destab_mask
+        cp.col_x = self.col_x[:]
+        cp.col_z = self.col_z[:]
+        cp.r_mask = self.r_mask
+        return cp
+
+    def h(self, q: int) -> None:
+        cx, cz = self.col_x[q], self.col_z[q]
+        self.r_mask ^= cx & cz
+        self.col_x[q], self.col_z[q] = cz, cx
+
+    def s(self, q: int) -> None:
+        cx, cz = self.col_x[q], self.col_z[q]
+        self.r_mask ^= cx & cz
+        self.col_z[q] = cz ^ cx
+
+    def x_gate(self, q: int) -> None:
+        self.r_mask ^= self.col_z[q]
+
+    def z_gate(self, q: int) -> None:
+        self.r_mask ^= self.col_x[q]
+
+    def y_gate(self, q: int) -> None:
+        self.r_mask ^= self.col_x[q] ^ self.col_z[q]
+
+    def apply_pauli_mask(self, xm: int, zm: int) -> None:
+        anti = 0
+        m = xm
+        while m:
+            lsb = m & -m
+            anti ^= self.col_z[lsb.bit_length() - 1]
+            m ^= lsb
+        m = zm
+        while m:
+            lsb = m & -m
+            anti ^= self.col_x[lsb.bit_length() - 1]
+            m ^= lsb
+        self.r_mask ^= anti
+
+    def cnot(self, c: int, t: int) -> None:
+        xc, zc = self.col_x[c], self.col_z[c]
+        xt, zt = self.col_x[t], self.col_z[t]
+        self.r_mask ^= xc & zt & (xt ^ zc ^ self.all_rows)
+        self.col_x[t] = xt ^ xc
+        self.col_z[c] = zc ^ zt
+
+    def relabel_swap(self, u: int, v: int) -> None:
+        if u != v:
+            self.col_x[u], self.col_x[v] = self.col_x[v], self.col_x[u]
+            self.col_z[u], self.col_z[v] = self.col_z[v], self.col_z[u]
+
+    def _extract_row(self, row_idx: int) -> tuple[int, int, int]:
+        xm = 0
+        zm = 0
+        cx_list, cz_list = self.col_x, self.col_z
+        for q in range(self.n):
+            if (cx_list[q] >> row_idx) & 1:
+                xm |= 1 << q
+            if (cz_list[q] >> row_idx) & 1:
+                zm |= 1 << q
+        return xm, zm, (self.r_mask >> row_idx) & 1
+
+    def _product_of_stabilizers(self, sel_mask_n: int) -> tuple[int, int, int]:
+        ax, az, ar = 0, 0, 0
+        n = self.n
+        m = sel_mask_n
+        while m:
+            lsb = m & -m
+            idx = lsb.bit_length() - 1
+            rx, rz, rr = self._extract_row(n + idx)
+            ax, az, ar = commuting_pauli_mul(ax, az, ar, rx, rz, rr)
+            m ^= lsb
+        return ax, az, ar
+
+    def pauli_expectation(self, obs_x: int, obs_z: int) -> tuple[int | None, bool]:
+        anti = 0
+        m = obs_x
+        while m:
+            lsb = m & -m
+            anti ^= self.col_z[lsb.bit_length() - 1]
+            m ^= lsb
+        m = obs_z
+        while m:
+            lsb = m & -m
+            anti ^= self.col_x[lsb.bit_length() - 1]
+            m ^= lsb
+        if anti >> self.n:
+            return None, False
+        ax, az, ar = self._product_of_stabilizers(anti & self.destab_mask)
+        assert ax == obs_x and az == obs_z
+        return ar, True
+
+    def measure_z(self, q: int, coin_bit: int = 0) -> tuple[int, bool]:
+        n = self.n
+        cx_q = self.col_x[q]
+        stab_anti = cx_q >> n
+        if stab_anti:
+            p_off = (stab_anti & -stab_anti).bit_length() - 1
+            p = n + p_off
+            p_bit = 1 << p
+            d_bit = 1 << p_off
+            m_rows = cx_q & ~(p_bit | d_bit)
+            cx_list, cz_list = self.col_x, self.col_z
+            if m_rows:
+                c1 = 0
+                c2 = 0
+                for j in range(n):
+                    cxj = cx_list[j]
+                    czj = cz_list[j]
+                    xp = (cxj >> p) & 1
+                    zp = (czj >> p) & 1
+                    if xp and not zp:
+                        p_m = m_rows & cxj & czj
+                        n_m = m_rows & (~cxj) & czj
+                        cx_list[j] = cxj ^ m_rows
+                    elif zp and not xp:
+                        p_m = m_rows & cxj & (~czj)
+                        n_m = m_rows & cxj & czj
+                        cz_list[j] = czj ^ m_rows
+                    elif xp and zp:
+                        p_m = m_rows & (~cxj) & czj
+                        n_m = m_rows & cxj & (~czj)
+                        cx_list[j] = cxj ^ m_rows
+                        cz_list[j] = czj ^ m_rows
+                    else:
+                        continue
+                    add1 = p_m | n_m
+                    carry = c1 & add1
+                    c1 ^= add1
+                    c2 ^= carry ^ n_m
+                assert (c1 & m_rows) == 0
+                rp = (self.r_mask >> p) & 1
+                self.r_mask ^= c2 ^ (m_rows if rp else 0)
+
+            # Copy row p -> destabilizer row p_off, and set row p to (-1)^coin Z_q:
+            clear_pd = ~(p_bit | d_bit)
+            for j in range(n):
+                cxj = cx_list[j]
+                czj = cz_list[j]
+                xp = (cxj >> p) & 1
+                zp = (czj >> p) & 1
+                cx_new = (cxj & clear_pd) | (d_bit if xp else 0)
+                cz_new = (czj & clear_pd) | (d_bit if zp else 0) | (p_bit if j == q else 0)
+                cx_list[j] = cx_new
+                cz_list[j] = cz_new
+            rp = (self.r_mask >> p) & 1
+            self.r_mask = (
+                (self.r_mask & clear_pd)
+                | (d_bit if rp else 0)
+                | (p_bit if (coin_bit & 1) else 0)
+            )
+            return coin_bit & 1, False
+
+        ax, az, ar = self._product_of_stabilizers(cx_q & self.destab_mask)
+        assert ax == 0 and az == (1 << q)
+        return ar, True
+
+    def measure_x(self, q: int, coin_bit: int = 0) -> tuple[int, bool]:
+        self.h(q)
+        out, det = self.measure_z(q, coin_bit)
+        self.h(q)
+        return out, det
+
+    def reset_zero(self, q: int, coin_bit: int = 0) -> None:
+        out, _ = self.measure_z(q, coin_bit)
+        if out:
+            self.x_gate(q)
+
+
+def _selftest_stabilizer_tableau() -> None:
+    """Cross-check commuting_pauli_mul against exact 4x4 complex matrices."""
+    p1_mats = {
+        (0, 0): [[1 + 0j, 0j], [0j, 1 + 0j]],
+        (1, 0): [[0j, 1 + 0j], [1 + 0j, 0j]],
+        (0, 1): [[1 + 0j, 0j], [0j, -1 + 0j]],
+        (1, 1): [[0j, -1j], [1j, 0j]],
+    }
+
+    def kron2(a: list[list[complex]], b: list[list[complex]]) -> list[list[complex]]:
+        return [
+            [a[r // 2][c // 2] * b[r % 2][c % 2] for c in range(4)]
+            for r in range(4)
+        ]
+
+    for x1, z1, x2, z2 in itertools.product(range(4), repeat=4):
+        if popcount((x1 & z2) ^ (z1 & x2)) % 2 == 0:
+            m1 = kron2(p1_mats[(x1 & 1, z1 & 1)], p1_mats[((x1 >> 1) & 1, (z1 >> 1) & 1)])
+            m2 = kron2(p1_mats[(x2 & 1, z2 & 1)], p1_mats[((x2 >> 1) & 1, (z2 >> 1) & 1)])
+            prod = mat_mul(m1, m2)
+            ox, oz, or_bit = commuting_pauli_mul(x1, z1, 0, x2, z2, 0)
+            m_exp = kron2(p1_mats[(ox & 1, oz & 1)], p1_mats[((ox >> 1) & 1, (oz >> 1) & 1)])
+            sgn = -1.0 if or_bit else 1.0
+            for r in range(4):
+                for c in range(4):
+                    assert abs(prod[r][c] - sgn * m_exp[r][c]) < 1e-12
+
+
+def suite_p5b_45qubit_stabilizer_tableau() -> dict[str, object]:
+    """Actual 45-qubit (Data D [0..14] + Ancilla A [15..29] + Verifier V [30..44])
+    Aaronson-Gottesman stabilizer-tableau verification of Point 1 (|+_L>, |+_L> in Half 1
+    and |0_L>, |0_L> in Half 2) and Point 2 (1D 3-CNOT-SWAP-routed scratchpad encoders
+    and Phase-0 fiber-insertion shuttle 3-CNOT SWAPs).
+    """
+    _selftest_stabilizer_tableau()
+    hx, hz, xl, zl = build_rm15_code()
+    stab_pivs, log_piv, enc_cnots = build_rm15_encoder_cnots(hx, xl)
+
+    def hz_synd(xm: int) -> int:
+        return sum((popcount(xm & rz) % 2) << i for i, rz in enumerate(hz))
+
+    def hx_synd(zm: int) -> int:
+        return sum((popcount(zm & rx) % 2) << i for i, rx in enumerate(hx))
+
+    hz_coset_leader = [-1] * 1024
+    hx_coset_leader = [-1] * 16
+    for w in range(16):
+        for mask in range(1 << 15):
+            if popcount(mask) == w:
+                sz = hz_synd(mask)
+                if hz_coset_leader[sz] == -1:
+                    hz_coset_leader[sz] = mask
+                sx = hx_synd(mask)
+                if hx_coset_leader[sx] == -1:
+                    hx_coset_leader[sx] = mask
+
+    # Build 1D nearest-neighbor 3-CNOT-SWAP-routed version of enc_cnots on 15 adjacent wires:
+    routed_ops: list[tuple[str, int, int, int]] = []  # ("cnot", c, t, -1) or ("swap", u, v, swap_id)
+    swap_counter = 0
+    for c, t in enc_cnots:
+        if abs(c - t) == 1:
+            routed_ops.append(("cnot", c, t, -1))
+        else:
+            step = 1 if t > c else -1
+            pos = c
+            shuttle_pairs: list[tuple[int, int]] = []
+            while abs(pos - t) > 1:
+                routed_ops.append(("swap", pos, pos + step, swap_counter))
+                shuttle_pairs.append((pos, pos + step))
+                swap_counter += 1
+                pos += step
+            routed_ops.append(("cnot", pos, t, -1))
+            for u, v in reversed(shuttle_pairs):
+                routed_ops.append(("swap", u, v, swap_counter))
+                swap_counter += 1
+
+    logical_specs: dict[str, tuple[int, int, int]] = {
+        "0_L": (0, zl, 0),
+        "1_L": (0, zl, 1),
+        "+_L": (xl, 0, 0),
+        "-_L": (xl, 0, 1),
+        "+i_L": (xl, zl, 1),  # Y_L = i X_L Z_L = -Y^{otimes 15}, so +Y_L has Y^{15} = -1 (bit 1)
+        "-i_L": (xl, zl, 0),
+    }
+
+    def encode_data_state(tab: StabilizerTableau, state_name: str) -> None:
+        for q in range(15):
+            tab.reset_zero(q)
+        for q in stab_pivs:
+            tab.h(q)
+        if state_name == "1_L":
+            tab.x_gate(log_piv)
+        elif state_name == "+_L":
+            tab.h(log_piv)
+        elif state_name == "-_L":
+            tab.x_gate(log_piv)
+            tab.h(log_piv)
+        elif state_name == "+i_L":
+            tab.h(log_piv)
+            tab.s(log_piv)
+        elif state_name == "-i_L":
+            tab.x_gate(log_piv)
+            tab.h(log_piv)
+            tab.s(log_piv)
+        for c, t in enc_cnots:
+            tab.cnot(c, t)
+        ox, oz, exp_b = logical_specs[state_name]
+        assert tab.pauli_expectation(ox, oz) == (exp_b, True)
+
+    def apply_swap_3cnot(
+        tab: StabilizerTableau, u: int, v: int, fault_cnot_step: int = -1, fx: int = 0, fz: int = 0
+    ) -> None:
+        for st_idx, (cu, tv) in enumerate(((u, v), (v, u), (u, v))):
+            tab.cnot(cu, tv)
+            if st_idx == fault_cnot_step:
+                xm = ((fx & 1) << u) | (((fx >> 1) & 1) << v)
+                zm = ((fz & 1) << u) | (((fz >> 1) & 1) << v)
+                tab.apply_pauli_mask(xm, zm)
+
+    def encode_ancilla_block(
+        tab: StabilizerTableau,
+        off: int,
+        plus_l: bool,
+        use_1d_routed: bool = False,
+        fault: tuple | None = None,
+        already_zero: bool = False,
+    ) -> None:
+        if not already_zero:
+            for q in range(15):
+                tab.reset_zero(off + q, (off + q) & 1)
+        for q in stab_pivs:
+            tab.h(off + q)
+        if plus_l:
+            tab.h(off + log_piv)
+        if fault is not None and fault[0] == "prep":
+            _, q, px, pz = fault
+            tab.apply_pauli_mask(px << (off + q), pz << (off + q))
+        if not use_1d_routed:
+            for idx, (c, t) in enumerate(enc_cnots):
+                tab.cnot(off + c, off + t)
+                if fault is not None and fault[0] == "cnot" and fault[1] == idx:
+                    _, _, fx, fz = fault
+                    xm = ((fx & 1) << (off + c)) | (((fx >> 1) & 1) << (off + t))
+                    zm = ((fz & 1) << (off + c)) | (((fz >> 1) & 1) << (off + t))
+                    tab.apply_pauli_mask(xm, zm)
+        else:
+            for kind, u, v, sw_id in routed_ops:
+                if kind == "cnot":
+                    tab.cnot(off + u, off + v)
+                else:
+                    if fault is not None and fault[0] == "routed_swap" and fault[1] == sw_id:
+                        _, _, c_step, fx, fz = fault
+                        apply_swap_3cnot(tab, off + u, off + v, c_step, fx, fz)
+                    else:
+                        apply_swap_3cnot(tab, off + u, off + v)
+
+    def select_syndrome(vals: list[int], n_rounds: int) -> int:
+        if n_rounds == 3:
+            maj = [s for s in set(vals) if vals.count(s) >= 2]
+            assert len(maj) == 1
+            return maj[0]
+        # 4-round sequential brickwork rule: select syndrome occurring >= 2 times,
+        # breaking a 2-vs-2 [s_pre, s_pre, s_post, s_post] tie in favor of the later pair s_post:
+        ge2 = [s for s in vals if vals.count(s) >= 2]
+        assert len(ge2) >= 2
+        return ge2[-1]
+
+    def run_45q_1ec(
+        tab: StabilizerTableau,
+        n_rounds: int = 3,
+        use_1d_routed_r0: bool = False,
+        f_spec: tuple | None = None,
+        assert_fault_free_determinism: bool = False,
+        expected_in_x: int = 0,
+        expected_in_z: int = 0,
+    ) -> None:
+        """Execute either the 3-round outer Resource-5 1-EC (n_rounds=3) or the 4-sequential-round
+        2-ancilla-slot inner brickwork 1-EC (n_rounds=4, where A and V are encoded, shuttled,
+        verified, coupled/skipped, measured, and reset strictly sequentially in each round r
+        so ancillas from different rounds never coexist or cross on G).
+        """
+        a_is_zero = True
+        v_is_zero = True
+
+        # ---------------- Half 1 (X-error / H_Z syndrome; A, V both in |+_L>) ----------------
+        val_sz: list[int] = []
+        for r in range(n_rounds):
+            fa = f_spec[2] if (f_spec and f_spec[:2] == ("H1_A", r)) else None
+            fv = f_spec[2] if (f_spec and f_spec[:2] == ("H1_V", r)) else None
+            rt_a = (use_1d_routed_r0 and r == 0 and f_spec is None) or (
+                fa is not None and fa[0] == "routed_swap"
+            )
+            rt_v = (use_1d_routed_r0 and r == 0 and f_spec is None) or (
+                fv is not None and fv[0] == "routed_swap"
+            )
+            encode_ancilla_block(tab, 15, True, use_1d_routed=rt_a, fault=fa, already_zero=a_is_zero)
+            a_is_zero = False
+            if f_spec is not None and f_spec[:2] == ("SHUTTLE_AD_H1", r):
+                # Pre-round-r shuttle of A_j past D_k (k > j) while V is still uninitialized |0>:
+                _, _, j_a, k_d, c_step, fx, fz = f_spec
+                apply_swap_3cnot(tab, 15 + j_a, k_d, c_step, fx, fz)
+                tab.relabel_swap(15 + j_a, k_d)
+
+            encode_ancilla_block(tab, 30, True, use_1d_routed=rt_v, fault=fv, already_zero=v_is_zero)
+            v_is_zero = False
+            if f_spec is not None and f_spec[:2] == ("SHUTTLE_VD_H1", r):
+                _, _, j_v, k_d, c_step, fx, fz = f_spec
+                apply_swap_3cnot(tab, 30 + j_v, k_d, c_step, fx, fz)
+                tab.relabel_swap(30 + j_v, k_d)
+            if f_spec is not None and f_spec[:2] == ("SHUTTLE_VA_H1", r):
+                # Pre-round-r shuttle of V_j past same-round parked A_k (k > j) prior to CNOT(V->A):
+                _, _, j_v, k_a, c_step, fx, fz = f_spec
+                apply_swap_3cnot(tab, 30 + j_v, 15 + k_a, c_step, fx, fz)
+                tab.relabel_swap(30 + j_v, 15 + k_a)
+
+            for q in range(15):
+                tab.cnot(30 + q, 15 + q)
+                if f_spec and f_spec[:3] == ("H1_VA_CNOT", r, q):
+                    fx, fz = f_spec[3], f_spec[4]
+                    xm = ((fx & 1) << (30 + q)) | (((fx >> 1) & 1) << (15 + q))
+                    zm = ((fz & 1) << (30 + q)) | (((fz >> 1) & 1) << (15 + q))
+                    tab.apply_pauli_mask(xm, zm)
+
+            if assert_fault_free_determinism:
+                for rx in hx:
+                    assert tab.pauli_expectation(rx << 30, 0) == (0, True)
+                assert tab.pauli_expectation(xl << 30, 0) == (0, True)
+
+            v_meas = 0
+            for q in range(15):
+                bit, _ = tab.measure_x(30 + q, coin_bit=(r + q) & 1)
+                v_meas |= bit << q
+                if bit:
+                    tab.z_gate(30 + q)
+                tab.h(30 + q)
+            v_is_zero = True
+            if f_spec and f_spec[:2] == ("H1_V_MEAS", r):
+                v_meas ^= 1 << f_spec[2]
+            flag_r = (hx_synd(v_meas) != 0) or (popcount(v_meas & xl) % 2 != 0)
+            if assert_fault_free_determinism:
+                assert not flag_r
+
+            if not flag_r:
+                for q in range(15):
+                    tab.cnot(q, 15 + q)
+                    if f_spec and f_spec[:3] == ("H1_DA_CNOT", r, q):
+                        fx, fz = f_spec[3], f_spec[4]
+                        xm = ((fx & 1) << q) | (((fx >> 1) & 1) << (15 + q))
+                        zm = ((fz & 1) << q) | (((fz >> 1) & 1) << (15 + q))
+                        tab.apply_pauli_mask(xm, zm)
+
+                if assert_fault_free_determinism:
+                    exp_sz = hz_synd(expected_in_x)
+                    for idx_z, rz in enumerate(hz):
+                        assert tab.pauli_expectation(0, rz << 15) == ((exp_sz >> idx_z) & 1, True)
+
+                a_meas = 0
+                for q in range(15):
+                    bit, _ = tab.measure_z(15 + q, coin_bit=(r + q + 1) & 1)
+                    a_meas |= bit << q
+                    if bit:
+                        tab.x_gate(15 + q)
+                a_is_zero = True
+                if f_spec and f_spec[:2] == ("H1_A_MEAS", r):
+                    a_meas ^= 1 << f_spec[2]
+                val_sz.append(hz_synd(a_meas))
+
+        rec_x = hz_coset_leader[select_syndrome(val_sz, n_rounds)]
+        tab.apply_pauli_mask(rec_x, 0)
+        if f_spec and f_spec[0] == "H1_REC":
+            _, q, px, pz = f_spec
+            tab.apply_pauli_mask(px << q, pz << q)
+
+        # ---------------- Half 2 (Z-error / H_X syndrome; A, V both in |0_L>) ----------------
+        val_sx: list[int] = []
+        for r in range(n_rounds):
+            fa = f_spec[2] if (f_spec and f_spec[:2] == ("H2_A", r)) else None
+            fv = f_spec[2] if (f_spec and f_spec[:2] == ("H2_V", r)) else None
+            rt_a = (use_1d_routed_r0 and r == 0 and f_spec is None) or (
+                fa is not None and fa[0] == "routed_swap"
+            )
+            rt_v = (use_1d_routed_r0 and r == 0 and f_spec is None) or (
+                fv is not None and fv[0] == "routed_swap"
+            )
+            encode_ancilla_block(tab, 15, False, use_1d_routed=rt_a, fault=fa, already_zero=a_is_zero)
+            a_is_zero = False
+            if f_spec is not None and f_spec[:2] == ("SHUTTLE_AD_H2", r):
+                _, _, j_a, k_d, c_step, fx, fz = f_spec
+                apply_swap_3cnot(tab, 15 + j_a, k_d, c_step, fx, fz)
+                tab.relabel_swap(15 + j_a, k_d)
+
+            encode_ancilla_block(tab, 30, False, use_1d_routed=rt_v, fault=fv, already_zero=v_is_zero)
+            v_is_zero = False
+            if f_spec is not None and f_spec[:2] == ("SHUTTLE_VD_H2", r):
+                _, _, j_v, k_d, c_step, fx, fz = f_spec
+                apply_swap_3cnot(tab, 30 + j_v, k_d, c_step, fx, fz)
+                tab.relabel_swap(30 + j_v, k_d)
+            if f_spec is not None and f_spec[:2] == ("SHUTTLE_VA_H2", r):
+                _, _, j_v, k_a, c_step, fx, fz = f_spec
+                apply_swap_3cnot(tab, 30 + j_v, 15 + k_a, c_step, fx, fz)
+                tab.relabel_swap(30 + j_v, 15 + k_a)
+
+            for q in range(15):
+                tab.cnot(15 + q, 30 + q)
+                if f_spec and f_spec[:3] == ("H2_AV_CNOT", r, q):
+                    fx, fz = f_spec[3], f_spec[4]
+                    xm = ((fx & 1) << (15 + q)) | (((fx >> 1) & 1) << (30 + q))
+                    zm = ((fz & 1) << (15 + q)) | (((fz >> 1) & 1) << (30 + q))
+                    tab.apply_pauli_mask(xm, zm)
+
+            if assert_fault_free_determinism:
+                for rz in hz:
+                    assert tab.pauli_expectation(0, rz << 30) == (0, True)
+                assert tab.pauli_expectation(0, zl << 30) == (0, True)
+
+            v_meas = 0
+            for q in range(15):
+                bit, _ = tab.measure_z(30 + q, coin_bit=(r + q) & 1)
+                v_meas |= bit << q
+                if bit:
+                    tab.x_gate(30 + q)
+            v_is_zero = True
+            if f_spec and f_spec[:2] == ("H2_V_MEAS", r):
+                v_meas ^= 1 << f_spec[2]
+            flag_r = (hz_synd(v_meas) != 0) or (popcount(v_meas & zl) % 2 != 0)
+            if assert_fault_free_determinism:
+                assert not flag_r
+
+            if not flag_r:
+                for q in range(15):
+                    tab.cnot(15 + q, q)
+                    if f_spec and f_spec[:3] == ("H2_AD_CNOT", r, q):
+                        fx, fz = f_spec[3], f_spec[4]
+                        xm = ((fx & 1) << (15 + q)) | (((fx >> 1) & 1) << q)
+                        zm = ((fz & 1) << (15 + q)) | (((fz >> 1) & 1) << q)
+                        tab.apply_pauli_mask(xm, zm)
+
+                if assert_fault_free_determinism:
+                    exp_sx = hx_synd(expected_in_z)
+                    for idx_x, rx in enumerate(hx):
+                        assert tab.pauli_expectation(rx << 15, 0) == ((exp_sx >> idx_x) & 1, True)
+
+                a_meas = 0
+                for q in range(15):
+                    bit, _ = tab.measure_x(15 + q, coin_bit=(r + q + 1) & 1)
+                    a_meas |= bit << q
+                    if bit:
+                        tab.z_gate(15 + q)
+                    tab.h(15 + q)
+                a_is_zero = True
+                if f_spec and f_spec[:2] == ("H2_A_MEAS", r):
+                    a_meas ^= 1 << f_spec[2]
+                val_sx.append(hx_synd(a_meas))
+
+        rec_z = hx_coset_leader[select_syndrome(val_sx, n_rounds)]
+        tab.apply_pauli_mask(0, rec_z)
+        if f_spec and f_spec[0] == "H2_REC":
+            _, q, px, pz = f_spec
+            tab.apply_pauli_mask(px << q, pz << q)
+
+    def data_within_weight_1_of_code(
+        tab: StabilizerTableau, expected_state: str | None = None
+    ) -> bool:
+        """Check on the actual 45-qubit stabilizer state whether Data D [0..14] lies within
+        single-qubit Pauli weight <= 1 of C_15 (and preserves expected_state if specified).
+        """
+        sx_bits = 0
+        for idx_x, rx in enumerate(hx):
+            b_x, det_x = tab.pauli_expectation(rx, 0)
+            if not det_x:
+                return False
+            assert b_x is not None
+            sx_bits |= b_x << idx_x
+        sz_bits = 0
+        for idx_z, rz in enumerate(hz):
+            b_z, det_z = tab.pauli_expectation(0, rz)
+            if not det_z:
+                return False
+            assert b_z is not None
+            sz_bits |= b_z << idx_z
+        cx = hz_coset_leader[sz_bits]
+        cz = hx_coset_leader[sx_bits]
+        if popcount(cx | cz) > 1:
+            return False
+        if expected_state is not None:
+            ox, oz, exp_b = logical_specs[expected_state]
+            b_l, det_l = tab.pauli_expectation(ox, oz)
+            if not det_l or b_l is None:
+                return False
+            flip = popcount((ox & cz) ^ (oz & cx)) & 1
+            if (b_l ^ flip) != exp_b:
+                return False
+        return True
+
+    # 1. Fault-free determinism + (P0) & (P1) across all 6 logical states {|0_L>, |1_L>, |+_L>, |-_L>, |+i_L>, |-i_L>}:
+    ff_runs = 0
+    for st_name in ("0_L", "1_L", "+_L", "-_L", "+i_L", "-i_L"):
+        ox, oz, exp_b = logical_specs[st_name]
+        # (P1): clean input + weight-1 X, Z, Y errors (including 1D-SWAP-routed scratchpad check):
+        for in_x, in_z, use_rt, nr in (
+            (0, 0, True, 3),
+            (1 << 0, 0, False, 3),
+            (0, 1 << 4, False, 4),
+            (1 << 11, 1 << 11, False, 4),
+            (0x0007, 0, False, 4),  # weight-3 X error on 4-round brickwork schedule (d_X = 7!)
+        ):
+            tab = StabilizerTableau(45)
+            encode_data_state(tab, st_name)
+            tab.apply_pauli_mask(in_x, in_z)
+            run_45q_1ec(
+                tab,
+                n_rounds=nr,
+                use_1d_routed_r0=use_rt,
+                assert_fault_free_determinism=True,
+                expected_in_x=in_x,
+                expected_in_z=in_z,
+            )
+            assert all(tab.pauli_expectation(rx, 0) == (0, True) for rx in hx)
+            assert all(tab.pauli_expectation(0, rz) == (0, True) for rz in hz)
+            assert tab.pauli_expectation(ox, oz) == (exp_b, True)
+            ff_runs += 1
+        # (P0): high-weight arbitrary multi-error inputs project 100% into C_15:
+        for in_x, in_z in ((0x001F, 0x0007), (0x1555, 0x04A3), (0x7FFF, 0x3C96)):
+            tab = StabilizerTableau(45)
+            encode_data_state(tab, st_name)
+            tab.apply_pauli_mask(in_x, in_z)
+            run_45q_1ec(
+                tab,
+                assert_fault_free_determinism=True,
+                expected_in_x=in_x,
+                expected_in_z=in_z,
+            )
+            assert all(tab.pauli_expectation(rx, 0) == (0, True) for rx in hx)
+            assert all(tab.pauli_expectation(0, rz) == (0, True) for rz in hz)
+            # Logical qubit is pure inside C_15 (deterministic +1 or -1 eigenvalue):
+            val_l, det_l = tab.pauli_expectation(ox, oz)
+            assert det_l and val_l in (0, 1)
+            ff_runs += 1
+
+    # 2. Negative control A (Point 1): Old mismatched ancillas (A = |0_L>, V = |+_L> in Half 1,
+    #    and A = |+_L>, V = |0_L> in Half 2) form a logical Bell pair with random p = 1/2 flag!
+    tab_bad_h1 = StabilizerTableau(45)
+    encode_data_state(tab_bad_h1, "+_L")
+    encode_ancilla_block(tab_bad_h1, 15, False)  # old mismatched |0_L>
+    encode_ancilla_block(tab_bad_h1, 30, True)   # |+_L>
+    for q in range(15):
+        tab_bad_h1.cnot(30 + q, 15 + q)
+    assert tab_bad_h1.pauli_expectation(xl << 30, 0) == (None, False)
+    flags_seen = set()
+    for forced_coin in (0, 1):
+        tb_branch = tab_bad_h1.clone()
+        vm = 0
+        for q in range(15):
+            b_q, _ = tb_branch.measure_x(30 + q, coin_bit=forced_coin)
+            vm |= b_q << q
+        flags_seen.add((hx_synd(vm) != 0) or (popcount(vm & xl) % 2 != 0))
+    assert flags_seen == {False, True}
+
+    tab_bad_h2 = StabilizerTableau(45)
+    encode_data_state(tab_bad_h2, "0_L")
+    encode_ancilla_block(tab_bad_h2, 15, True)   # old mismatched |+_L>
+    encode_ancilla_block(tab_bad_h2, 30, False)  # |0_L>
+    for q in range(15):
+        tab_bad_h2.cnot(15 + q, 30 + q)
+    assert tab_bad_h2.pauli_expectation(0, zl << 30) == (None, False)
+
+    # 3. Negative control B (Point 2): A single Z fault (Z_1 after CNOT #2, propagating through
+    #    CNOT(0 -> 1) to Z_0 Z_1) inside an intra-block data 3-CNOT SWAP(0, 1) on |+_L> becomes
+    #    logical Z_L = Z_0 Z_1 Z_2 (|+_L> -> |-_L>) after 1-EC recovery!
+    tab_bad_swap = StabilizerTableau(45)
+    encode_data_state(tab_bad_swap, "+_L")
+    apply_swap_3cnot(tab_bad_swap, 0, 1, fault_cnot_step=1, fx=0, fz=2)
+    tab_bad_swap.relabel_swap(0, 1)
+    run_45q_1ec(tab_bad_swap)
+    assert all(tab_bad_swap.pauli_expectation(rx, 0) == (0, True) for rx in hx)
+    assert all(tab_bad_swap.pauli_expectation(0, rz) == (0, True) for rz in hz)
+    # Logical X_L flipped from +1 (0) to -1 (1) by 1 internal fault!
+    assert tab_bad_swap.pauli_expectation(xl, 0) == (1, True)
+
+    # 4. Positive 45-qubit stabilizer-tableau (P2) & (P2') single-fault sweep across:
+    #    (i)   direct 1-EC prep, encoder CNOT (including logical-hook targets), V<->A, D<->A, meas, rec,
+    #    (ii)  3-CNOT brickwork SWAP faults inside A^{(1)} and V^{(1)} 1D scratchpad encoders,
+    #    (iii) Phase-0 fiber-insertion shuttle 3-CNOT SWAPs (A_j <-> D_k, V_j <-> D_k, V_j <-> A_k)
+    #          across ALL 3 internal CNOT steps and ALL 15 two-qubit Paulis!
+    tableau_fault_checks = 0
+
+    # (i) Standard 1-EC stages on actual quantum stabilizer states (+_L, 0_L, +i_L):
+    hook_cnot_indices = [
+        idx for idx, (_c, t) in enumerate(enc_cnots) if t == log_piv
+    ] + [0, 17, 33]
+    stage_faults: list[tuple] = [
+        ("H1_A", 0, ("prep", log_piv, 0, 1)),
+        ("H1_V", 0, ("prep", log_piv, 0, 1)),
+        ("H2_A", 0, ("prep", log_piv, 1, 0)),
+        ("H2_V", 0, ("prep", log_piv, 1, 0)),
+        ("H1_VA_CNOT", 0, 0, 2, 3),
+        ("H1_V_MEAS", 0, 2),
+        ("H1_DA_CNOT", 1, 2, 3, 3),
+        ("H1_A_MEAS", 1, 4),
+        ("H1_REC", 2, 1, 1),
+        ("H2_AV_CNOT", 0, 1, 3, 2),
+        ("H2_V_MEAS", 0, 1),
+        ("H2_AD_CNOT", 1, 0, 3, 3),
+        ("H2_A_MEAS", 1, 3),
+        ("H2_REC", 0, 1, 1),
+    ]
+    for h_idx in hook_cnot_indices:
+        stage_faults.append(("H1_A", 0, ("cnot", h_idx, 0, 2)))
+        stage_faults.append(("H1_A", 0, ("cnot", h_idx, 3, 3)))
+        stage_faults.append(("H2_A", 0, ("cnot", h_idx, 2, 0)))
+        stage_faults.append(("H2_A", 0, ("cnot", h_idx, 3, 3)))
+
+    for st_name in ("+_L", "0_L", "+i_L"):
+        for f_sp in stage_faults:
+            tab = StabilizerTableau(45)
+            encode_data_state(tab, st_name)
+            run_45q_1ec(tab, f_spec=f_sp)
+            assert data_within_weight_1_of_code(tab, expected_state=st_name)
+            tableau_fault_checks += 1
+
+    # (ii) 4-sequential-round 2-ancilla-slot brickwork 1-EC: 1D scratchpad encoder 3-CNOT SWAP faults:
+    sample_swap_ids = [0, swap_counter // 2, swap_counter - 1]
+    for sw_id in sample_swap_ids:
+        for c_step in range(3):
+            for fx, fz in ((1, 0), (0, 1), (2, 2), (3, 3), (0, 3), (3, 0)):
+                for tag, st_name in (
+                    ("H1_A", "+_L"),
+                    ("H1_V", "+_L"),
+                    ("H2_A", "0_L"),
+                    ("H2_V", "0_L"),
+                ):
+                    tab = StabilizerTableau(45)
+                    encode_data_state(tab, st_name)
+                    run_45q_1ec(
+                        tab,
+                        n_rounds=4,
+                        use_1d_routed_r0=True,
+                        f_spec=(tag, 0, ("routed_swap", sw_id, c_step, fx, fz)),
+                    )
+                    assert data_within_weight_1_of_code(tab, expected_state=st_name)
+                    tableau_fault_checks += 1
+
+    # (iii) 4-sequential-round 2-ancilla-slot brickwork 1-EC: pre-round fiber-shuttle 3-CNOT SWAPs
+    #       (SWAP(A_j, D_k), SWAP(V_j, D_k), and SWAP(V_j, A_k) for k > j on logical-Z_L support
+    #       (j, k) = (0, 1)) across ALL 3 CNOT steps, ALL 15 two-qubit Paulis, and ALL 4 sequential
+    #       round indices r in {0, 1, 2, 3} (exercising [s_pre, s_pre, s_post, s_post] later-pair
+    #       tie-breaking at r=1 and r=2!) on BOTH clean (P2) and multi-error (P2') inputs!
+    all_15_paulis2 = [
+        (fx, fz) for fx in range(4) for fz in range(4) if (fx or fz)
+    ]
+    for c_step in range(3):
+        for fx, fz in all_15_paulis2:
+            for sh_tag, r_t, st_name in (
+                ("SHUTTLE_AD_H1", 1, "0_L"),  # Round 2 of Half 1 (2-vs-2 tie-break check)
+                ("SHUTTLE_AD_H1", 2, "0_L"),  # Round 3 of Half 1
+                ("SHUTTLE_VD_H1", 0, "+_L"),
+                ("SHUTTLE_AD_H2", 1, "+_L"),  # Round 2 of Half 2 on |+_L> (sensitive to Z_L!)
+                ("SHUTTLE_AD_H2", 2, "+_L"),  # Round 3 of Half 2 on |+_L>
+                ("SHUTTLE_VD_H2", 3, "0_L"),  # Round 4 of Half 2
+            ):
+                tab = StabilizerTableau(45)
+                encode_data_state(tab, st_name)
+                run_45q_1ec(
+                    tab,
+                    n_rounds=4,
+                    f_spec=(sh_tag, r_t, 0, 1, c_step, fx, fz),
+                )
+                assert data_within_weight_1_of_code(tab, expected_state=st_name)
+                tableau_fault_checks += 1
+
+            # Multi-error (P2') check across ALL 4 round indices r in {0, 1, 2, 3} of Half 1 & Half 2
+            # on input (e_X = 0x001D, e_Z = 1 << 2) where D already carries Z_2 and weight-4 X error:
+            for sh_tag in ("SHUTTLE_AD_H1", "SHUTTLE_AD_H2"):
+                for r_t in (0, 1, 2, 3):
+                    if c_step == 1 or (fx == 0 and fz == 3):
+                        tab_m = StabilizerTableau(45)
+                        encode_data_state(tab_m, "+_L")
+                        tab_m.apply_pauli_mask(0x001D, 1 << 2)
+                        run_45q_1ec(
+                            tab_m,
+                            n_rounds=4,
+                            f_spec=(sh_tag, r_t, 0, 1, c_step, fx, fz),
+                        )
+                        assert data_within_weight_1_of_code(tab_m, expected_state=None)
+                        tableau_fault_checks += 1
+
+            for va_tag, r_t, st_name in (
+                ("SHUTTLE_VA_H1", 1, "+_L"),
+                ("SHUTTLE_VA_H2", 2, "0_L"),
+            ):
+                tab_va = StabilizerTableau(45)
+                encode_data_state(tab_va, st_name)
+                run_45q_1ec(
+                    tab_va,
+                    n_rounds=4,
+                    f_spec=(va_tag, r_t, 0, 1, c_step, fx, fz),
+                )
+                assert data_within_weight_1_of_code(tab_va, expected_state=st_name)
+                tableau_fault_checks += 1
+
+    return {
+        "qubits": 45,
+        "fault_free_tableau_runs": ff_runs,
+        "old_mismatched_flag_random": True,
+        "intrablock_data_swap_fails_P2": True,
+        "tableau_single_fault_brickwork_checks": tableau_fault_checks,
+    }
+
+
+# ============================================================================
 # P6. Directive 1: Adaptive Classical Pauli-Frame Update Across Inner T Layers
 # ============================================================================
 
@@ -1033,7 +1873,23 @@ def suite_p7_dtg_coherent_security() -> dict[str, object]:
         acc_by_circuit.append(acc)
     eps_ind = max(acc_by_circuit) - min(acc_by_circuit)
     assert eps_ind == 0.0
-    return {"max_output_triple_survival": "5/6", "eps_ind": eps_ind}
+
+    # Verify token-weighted inner level r = ceil(log_2(14 * eta)) + 5 =>
+    # 2^(r-1) >= 224*eta primary faults, 2^(r-2) >= 112*eta base-locations, d_ICL >= 16*eta:
+    for eta in range(1, 65):
+        ceil_log2 = (14 * eta - 1).bit_length()
+        r_lvl = ceil_log2 + 5
+        assert (1 << (r_lvl - 1)) >= 224 * eta
+        assert (1 << (r_lvl - 2)) >= 112 * eta
+        d_icl = ((1 << (r_lvl - 2)) + 6) // 7
+        assert d_icl >= 16 * eta
+
+    return {
+        "max_output_triple_survival": "5/6",
+        "eps_ind": eps_ind,
+        "token_r_offset": "+5",
+        "min_d_icl_over_eta": 16,
+    }
 
 
 # ============================================================================
@@ -1109,13 +1965,15 @@ def main() -> int:
     print("[PASS] P4 (256-Dim Stinespring 1-SafeSWAP Privacy, 10-State RSP, S_3 Routing):", p4)
     p5 = suite_p5_exhaustive_1ec_threshold()
     print("[PASS] P5 (Exhaustive 9,270-Case 1-EC Verification & Exact p_* = 1/44703240):", p5)
+    p5b = suite_p5b_45qubit_stabilizer_tableau()
+    print("[PASS] P5b (45-Qubit Stabilizer Tableau: Determinism, (P0)-(P2') & Brickwork SWAPs):", p5b)
     p6 = suite_p6_adaptive_t_pauli_frame()
     print("[PASS] P6 (Adaptive Classical Pauli-Frame Angle Update Across Inner T Layers):", p6)
     p7 = suite_p7_dtg_coherent_security()
     print("[PASS] P7 (Dotted-Triple-Graph Soundness 5/6 < 8/9 & eps_ind = 0.0):", p7)
     neg = run_negative_tamper_controls()
     print("[PASS] N1-N6 (Adversarial Negative Tamper Controls):", neg)
-    print("=== RESULT: ALL 7 POSITIVE SUITES AND 6 NEGATIVE CONTROLS PASSED ===")
+    print("=== RESULT: ALL 8 POSITIVE SUITES AND 6 NEGATIVE CONTROLS PASSED ===")
     return 0
 
 

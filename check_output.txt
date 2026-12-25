@@ -4,7 +4,8 @@
 [PASS] P3 ([[15,1,3]] Dual Meas Distances 7 & 3, Mod-8 T, 34-CNOT Unencoder): {'d_HZ_perp': 7, 'd_HX_perp': 3, 'unencoder_cnots': 34, 'unencoder_hadamards': 0, 'full_2pow15_unencode_verified': True}
 [PASS] P4 (256-Dim Stinespring 1-SafeSWAP Privacy, 10-State RSP, S_3 Routing): {'max_log_err_lt_1e_14': True, 'max_leak_diff_lt_1e_14': True, 's3_perms': 6}
 [PASS] P5 (Exhaustive 9,270-Case 1-EC Verification & Exact p_* = 1/44703240): {'p0_viol': 0, 'p2_prime_viol': 0, 'hz_syndromes_covered': 1024, 'single_fault_cases': 9270, 'n_1ec_locs': 1566, 'n_1h_ex_locs': 5225, 'n_max_ex_locs': 9456, 'A': 44703240, 'p_star': '1/44703240'}
+[PASS] P5b (45-Qubit Stabilizer Tableau: Determinism, (P0)-(P2') & Brickwork SWAPs): {'qubits': 45, 'fault_free_tableau_runs': 48, 'old_mismatched_flag_random': True, 'intrablock_data_swap_fails_P2': True, 'tableau_single_fault_brickwork_checks': 814}
 [PASS] P6 (Adaptive Classical Pauli-Frame Angle Update Across Inner T Layers): {'pauli_frames_verified': 4, 'qotp_delta_histogram': [2, 2, 2, 2, 2, 2, 2, 2]}
-[PASS] P7 (Dotted-Triple-Graph Soundness 5/6 < 8/9 & eps_ind = 0.0): {'max_output_triple_survival': '5/6', 'eps_ind': 0.0}
-[PASS] N1-N6 (Adversarial Negative Tamper Controls): {'N1_unsplit_Z_hx_syndrome': 1, 'N2_unsplit_SWAP_leak_diff': 0.287498, 'N3_omitted_ancilla_parity_P2_violations': 240, 'N4_selective_NOT_comp_fidelity': 0.0, 'N5_cut_choose_err_floor': '1/20', 'N6_tampered_eps_ind': 0.5}
-=== RESULT: ALL 7 POSITIVE SUITES AND 6 NEGATIVE CONTROLS PASSED ===
+[PASS] P7 (Dotted-Triple-Graph Soundness 5/6 < 8/9 & eps_ind = 0.0): {'max_output_triple_survival': '5/6', 'eps_ind': 0.0, 'token_r_offset': '+5', 'min_d_icl_over_eta': 16}
+[PASS] N1-N6 (Adversarial Negative Tamper Controls): {'N1_unsplit_Z_hx_syndrome': 1, 'N2_unsplit_SWAP_leak_diff': 0.287498, 'N3_omitted_ancilla_parity_P2_violations': 246, 'N4_selective_NOT_comp_fidelity': 0.0, 'N5_cut_choose_err_floor': '1/20', 'N6_tampered_eps_ind': 0.5}
+=== RESULT: ALL 8 POSITIVE SUITES AND 6 NEGATIVE CONTROLS PASSED ===

@@ -1,10 +1,10 @@
 === Lean toolchain ===
 Lean (version 4.35.0, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
 === Building PC14701 (warningAsError=true, zero external deps) ===
-✔ [2/6] Built PC14701.DummylessObstructions (3.4s)
-✔ [3/6] Built PC14701.ReedMullerAndSafeRSP (13s)
-✔ [4/6] Built PC14701.ThresholdAndVerification (1.6s)
-✔ [5/6] Built PC14701 (290ms)
+✔ [2/6] Built PC14701.DummylessObstructions (2.1s)
+✔ [3/6] Built PC14701.ReedMullerAndSafeRSP (8.1s)
+✔ [4/6] Built PC14701.ThresholdAndVerification (1.0s)
+✔ [5/6] Built PC14701 (189ms)
 Build completed successfully (6 jobs).
 === Axiom audit (#print axioms) ===
 'PC14701.DummylessObstructions.server_measured_dummyless_blindspot' does not depend on any axioms
@@ -32,6 +32,8 @@ Build completed successfully (6 jobs).
 'PC14701.ThresholdAndVerification.explicit_gadget_location_counts' does not depend on any axioms
 'PC14701.ThresholdAndVerification.doubly_exponential_threshold_recursion' depends on axioms: [propext, Quot.sound]
 'PC14701.ThresholdAndVerification.inner_fault_tree_min_weight' depends on axioms: [propext, Quot.sound]
+'PC14701.ThresholdAndVerification.brickwork_token_fault_tree_min_base_locations' depends on axioms: [propext,
+ Quot.sound]
 'PC14701.ThresholdAndVerification.dtg_icl_brickwork_threshold' depends on axioms: [propext, Quot.sound]
 'PC14701.ThresholdAndVerification.dtg_output_triple_survival_bounds' does not depend on any axioms
 'PC14701.ThresholdAndVerification.adaptive_t_angle_qotp_perfect_uniformity' depends on axioms: [propext,

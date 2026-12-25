@@ -110,10 +110,11 @@ def BadExRecTree.totalFaults : {r : Nat} → BadExRecTree r → Nat
   | 0, BadExRecTree.levelZero c _ => c
   | _ + 1, BadExRecTree.levelSucc t1 t2 extra => t1.totalFaults + t2.totalFaults + extra
 
-/-- Theorem 3.2 (Inner Concatenated Verification Minimum Fault Weight):
-    Every bad `r-exRec` requires at least `2^r` physical/vertex faults across the graph `G`.
-    Consequently, fewer than `2^r` faults on `G` (hence `< 2^(r-1)` base-location errors on `D(G)`)
-    produce zero bad `r-exRec`s and zero decoded logical error. -/
+/-- Theorem 3.2a (Abstract Binary Fault-Tree Recursion):
+    Assuming the recursive disjoint bad sub-rectangle decomposition (`BadExRecTree`), every
+    level-`r` fault tree has total fault weight at least `2^r`. For the explicit coordinate-fiber
+    2D brickwork compilation where shared inter-block routing `SWAP` cells can touch two distinct
+    level-1 blocks, see `brickwork_token_fault_tree_min_base_locations` below. -/
 theorem inner_fault_tree_min_weight {r : Nat} (t : BadExRecTree r) :
     2 ^ r ≤ t.totalFaults := by
   induction t with
@@ -123,6 +124,146 @@ theorem inner_fault_tree_min_weight {r : Nat} (t : BadExRecTree r) :
   | @levelSucc r' t1 t2 extra ih1 ih2 =>
     simp only [BadExRecTree.totalFaults, pow_two_succ]
     omega
+
+/-- Count elements of a list satisfying a Boolean predicate. -/
+def listCountP {α : Type} (p : α → Bool) : List α → Nat
+  | [] => 0
+  | x :: xs => (if p x then 1 else 0) + listCountP p xs
+
+/-- Sum a `Nat`-valued function over a list. -/
+def listSumMap {α : Type} (f : α → Nat) : List α → Nat
+  | [] => 0
+  | x :: xs => f x + listSumMap f xs
+
+theorem listSumMap_le_mul_length {α : Type} (f : α → Nat) (bound : Nat) :
+    ∀ (xs : List α), (∀ x, x ∈ xs → f x ≤ bound) → listSumMap f xs ≤ bound * xs.length
+  | [], _ => by simp [listSumMap]
+  | x :: xs, h => by
+    have hx : f x ≤ bound := h x (List.Mem.head xs)
+    have hxs : listSumMap f xs ≤ bound * xs.length :=
+      listSumMap_le_mul_length f bound xs (fun y hy => h y (List.Mem.tail x hy))
+    simp only [listSumMap, List.length_cons]
+    have hmul : bound * (xs.length + 1) = bound + bound * xs.length := by
+      rw [Nat.mul_add, Nat.mul_one, Nat.add_comm]
+    rw [hmul]
+    exact Nat.add_le_add hx hxs
+
+theorem mul_length_le_listSumMap {α : Type} (f : α → Nat) (low : Nat) :
+    ∀ (xs : List α), (∀ x, x ∈ xs → low ≤ f x) → low * xs.length ≤ listSumMap f xs
+  | [], _ => by simp [listSumMap]
+  | x :: xs, h => by
+    have hx : low ≤ f x := h x (List.Mem.head xs)
+    have hxs : low * xs.length ≤ listSumMap f xs :=
+      mul_length_le_listSumMap f low xs (fun y hy => h y (List.Mem.tail x hy))
+    simp only [listSumMap, List.length_cons]
+    have hmul : low * (xs.length + 1) = low + low * xs.length := by
+      rw [Nat.mul_add, Nat.mul_one, Nat.add_comm]
+    rw [hmul]
+    exact Nat.add_le_add hx hxs
+
+theorem listSumMap_add {α : Type} (f g : α → Nat) :
+    ∀ (xs : List α), listSumMap (fun x => f x + g x) xs = listSumMap f xs + listSumMap g xs
+  | [] => rfl
+  | x :: xs => by
+    simp only [listSumMap, listSumMap_add f g xs]
+    omega
+
+theorem listCountP_eq_listSumMap {α : Type} (p : α → Bool) :
+    ∀ (xs : List α), listCountP p xs = listSumMap (fun x => if p x then 1 else 0) xs
+  | [] => rfl
+  | _ :: xs => by
+    simp only [listCountP, listSumMap, listCountP_eq_listSumMap p xs]
+
+/-- Exact discrete Fubini identity for a Boolean bipartite cell-to-rectangle incidence relation
+    `touches : β → γ → Bool` over finite lists `vs : List β` and `es : List γ`. -/
+theorem bipartite_incidence_sum_swap {β γ : Type} (touches : β → γ → Bool) :
+    ∀ (vs : List β) (es : List γ),
+      listSumMap (fun v => listCountP (fun e => touches v e) es) vs =
+      listSumMap (fun e => listCountP (fun v => touches v e) vs) es
+  | [], es => by
+    induction es with
+    | nil => rfl
+    | cons _ es' ih =>
+      simp [listSumMap, listCountP]
+      exact ih
+  | v :: vs, es => by
+    have h_head :
+        listSumMap (fun e => listCountP (fun u => touches u e) (v :: vs)) es =
+        listSumMap (fun e => (if touches v e then 1 else 0) + listCountP (fun u => touches u e) vs) es := rfl
+    simp only [listSumMap]
+    rw [bipartite_incidence_sum_swap touches vs es, h_head, listSumMap_add, listCountP_eq_listSumMap]
+
+/-- Recursive level-1 bad-rectangle decomposition witness (`AGP06` Lemma 5) at inner level
+    `r = m + 1 >= 1`: a bad `1-exRec` yields one level-1 rectangle, while a bad `(m + 2)-exRec`
+    decomposes into two sub-forests of mutually disjoint bad level-1 rectangles. -/
+inductive Bad1ExRecForest (γ : Type) : Nat → Type where
+  | levelOne : γ → Bad1ExRecForest γ 0
+  | levelSucc : {m : Nat} → Bad1ExRecForest γ m → Bad1ExRecForest γ m → Bad1ExRecForest γ (m + 1)
+
+def Bad1ExRecForest.exRecs {γ : Type} : {m : Nat} → Bad1ExRecForest γ m → List γ
+  | 0, Bad1ExRecForest.levelOne e => [e]
+  | _ + 1, Bad1ExRecForest.levelSucc f1 f2 => f1.exRecs ++ f2.exRecs
+
+theorem bad1_exrec_forest_min_count {γ : Type} {m : Nat} (f : Bad1ExRecForest γ m) :
+    2 ^ m ≤ f.exRecs.length := by
+  induction f with
+  | levelOne _ =>
+    simp [Bad1ExRecForest.exRecs]
+  | @levelSucc m' f1 f2 ih1 ih2 =>
+    simp only [Bad1ExRecForest.exRecs, List.length_append, pow_two_succ]
+    omega
+
+/-- Theorem 3.2b (Brickwork Coordinate-Fiber Token-Weighted Fault-Tree & Base-Location Bound):
+    Given a level-`r` (`r >= 2`) disjoint bad-`1-exRec` decomposition `f : Bad1ExRecForest γ (r - 1)`,
+    if every faulty primary vertex `v ∈ primFaults` on `G` lies in a two-wire brickwork cell
+    touching at most `2` mutually disjoint bad `1-exRec`s in `f.exRecs`, every bad `1-exRec`
+    in `f.exRecs` must be touched by at least `2` faulty primary vertices (single-vertex `1-exRec`
+    correctness under coordinate-fiber routing without intra-block data `SWAP`s), and each
+    attacked base-location in `baseLocs` on `D(G)` induces at most `2` faulty primary vertices
+    on `G`, then:
+    (1) `2 ^ (r - 1) <= primFaults.length` (`>= 2^(r-1)` faulty primary vertices on `G`),
+    (2) `2 ^ (r - 2) <= baseLocs.length` (`>= 2^(r-2)` attacked base-locations on `D(G)`), and
+    (3) for `c <= 3` and `112 * eta <= 2 ^ (r - 2)` (`r = ceil(log_2(14 * eta)) + 5`),
+        any greedy ICL cover `sIcl` satisfies `16 * eta <= sIcl`. -/
+theorem brickwork_token_fault_tree_min_base_locations
+    {α β γ : Type}
+    (r c sIcl eta : Nat)
+    (hr : 2 ≤ r)
+    (hc : c ≤ 3)
+    (h_r_scale : 112 * eta ≤ 2 ^ (r - 2))
+    (baseLocs : List α)
+    (primFaults : List β)
+    (f : Bad1ExRecForest γ (r - 1))
+    (touches : β → γ → Bool)
+    (h_dtg_edge : primFaults.length ≤ 2 * baseLocs.length)
+    (h_cell_two_wires : ∀ v, v ∈ primFaults → listCountP (fun e => touches v e) f.exRecs ≤ 2)
+    (h_1good_single_vertex : ∀ e, e ∈ f.exRecs → 2 ≤ listCountP (fun v => touches v e) primFaults)
+    (h_icl_cover : baseLocs.length ≤ (2 * c + 1) * sIcl) :
+    2 ^ (r - 1) ≤ primFaults.length ∧
+    2 ^ (r - 2) ≤ baseLocs.length ∧
+    16 * eta ≤ sIcl := by
+  have h_forest : 2 ^ (r - 1) ≤ f.exRecs.length := bad1_exrec_forest_min_count f
+  have h_low : 2 * f.exRecs.length ≤ listSumMap (fun e => listCountP (fun v => touches v e) primFaults) f.exRecs :=
+    mul_length_le_listSumMap _ 2 f.exRecs h_1good_single_vertex
+  have h_up : listSumMap (fun v => listCountP (fun e => touches v e) f.exRecs) primFaults ≤ 2 * primFaults.length :=
+    listSumMap_le_mul_length _ 2 primFaults h_cell_two_wires
+  have h_swap := bipartite_incidence_sum_swap touches primFaults f.exRecs
+  rw [← h_swap] at h_low
+  have h_two_prim : 2 * (2 ^ (r - 1)) ≤ 2 * primFaults.length :=
+    Nat.le_trans (Nat.mul_le_mul_left 2 h_forest) (Nat.le_trans h_low h_up)
+  have h_prim : 2 ^ (r - 1) ≤ primFaults.length := by omega
+  have h_r_split : r - 1 = (r - 2) + 1 := by omega
+  have h_pow_split : 2 ^ (r - 1) = 2 * 2 ^ (r - 2) := by
+    rw [h_r_split, pow_two_succ]
+    omega
+  have h_two_base : 2 * 2 ^ (r - 2) ≤ 2 * baseLocs.length := by
+    rw [← h_pow_split]
+    exact Nat.le_trans h_prim h_dtg_edge
+  have h_base : 2 ^ (r - 2) ≤ baseLocs.length := by omega
+  have h7 : (2 * c + 1) * sIcl ≤ 7 * sIcl := Nat.mul_le_mul_right sIcl (by omega)
+  have h_icl_7 : 112 * eta ≤ 7 * sIcl :=
+    Nat.le_trans h_r_scale (Nat.le_trans h_base (Nat.le_trans h_icl_cover h7))
+  refine ⟨h_prim, h_base, by omega⟩
 
 /-- Greedy Independently Colourable Location (ICL) Pigeonhole Lemma (Kashefi-Wallden Theorem 1):
     If selecting each independent location eliminates at most `2c + 1` attacked locations
