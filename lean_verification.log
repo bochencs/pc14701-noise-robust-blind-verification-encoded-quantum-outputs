@@ -1,14 +1,17 @@
 === Lean toolchain ===
 Lean (version 4.35.0, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)
 === Building PC14701 (warningAsError=true, zero external deps) ===
-✔ [2/6] Built PC14701.DummylessObstructions (673ms)
-✔ [3/6] Built PC14701.ReedMullerAndSafeRSP (3.4s)
-✔ [4/6] Built PC14701.ThresholdAndVerification (920ms)
-✔ [5/6] Built PC14701 (178ms)
+✔ [2/6] Built PC14701.DummylessObstructions (3.4s)
+✔ [3/6] Built PC14701.ReedMullerAndSafeRSP (13s)
+✔ [4/6] Built PC14701.ThresholdAndVerification (1.6s)
+✔ [5/6] Built PC14701 (290ms)
 Build completed successfully (6 jobs).
 === Axiom audit (#print axioms) ===
 'PC14701.DummylessObstructions.server_measured_dummyless_blindspot' does not depend on any axioms
 'PC14701.DummylessObstructions.dummyless_odd_degree_parity_even' depends on axioms: [propext,
+ Classical.choice,
+ Quot.sound]
+'PC14701.DummylessObstructions.local_z_output_test_odd_reflection_parity' depends on axioms: [propext,
  Classical.choice,
  Quot.sound]
 'PC14701.DummylessObstructions.fourPhaseSum_filter' depends on axioms: [propext, Classical.choice, Quot.sound]
@@ -25,6 +28,7 @@ Build completed successfully (6 jobs).
 'PC14701.ReedMullerAndSafeRSP.safe_z8_split_accuracy_and_privacy' does not depend on any axioms
 'PC14701.ReedMullerAndSafeRSP.full_safe_rsp_covers_all_ten_states' does not depend on any axioms
 'PC14701.ReedMullerAndSafeRSP.s3_safeswap_network_surjective' depends on axioms: [propext, Classical.choice, Quot.sound]
+'PC14701.ReedMullerAndSafeRSP.rm15_full_coset_leader_recovery_P0_P1' depends on axioms: [propext, Quot.sound]
 'PC14701.ThresholdAndVerification.explicit_gadget_location_counts' does not depend on any axioms
 'PC14701.ThresholdAndVerification.doubly_exponential_threshold_recursion' depends on axioms: [propext, Quot.sound]
 'PC14701.ThresholdAndVerification.inner_fault_tree_min_weight' depends on axioms: [propext, Quot.sound]

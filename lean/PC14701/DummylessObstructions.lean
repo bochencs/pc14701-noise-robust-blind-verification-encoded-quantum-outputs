@@ -109,6 +109,10 @@ def degFull (n : Nat) (adj : Nat → Nat → Bool) (u : Nat) : Nat :=
 def oddDegInTestCount (n : Nat) (adj : Nat → Nat → Bool) (W : Nat → Bool) : Nat :=
   sumUpTo n (fun u => if W u && (degFull n adj u % 2 == 1) then 1 else 0)
 
+/-- Size of the odd neighborhood `N_G^odd(W) = {u ∉ W : degIn n adj W u % 2 = 1}`. -/
+def oddNbrCount (n : Nat) (adj : Nat → Nat → Bool) (W : Nat → Bool) : Nat :=
+  sumUpTo n (fun u => if (!W u) && (degIn n adj W u % 2 == 1) then 1 else 0)
+
 /-- Theorem 1(a) (Blindness vs. Output-Support Dilemma across all graphs `G`):
     Every dummyless test `W` disjoint from the unmeasured output set `O` satisfies
     both `W v = false` and `degIn n adj W v % 2 = 0` at every `v` in `O`, so the
@@ -122,11 +126,12 @@ theorem server_measured_dummyless_blindspot
   have hWv : W v = false := h_disjoint v hv hOv
   exact ⟨hWv, h_dummyless v hv hWv⟩
 
-/-- Theorem 1(b) (Universal Handshake-Cut Parity Theorem for Dummyless Tests):
+/-- Theorem 1(b) (Universal Handshake-Cut Parity Theorem for Empty-Odd-Neighborhood Tests):
     For every `n`-vertex simple graph `G` (`adj` symmetric and loop-free) and every
-    dummyless test `W` (`degIn n adj W u` is even for all `u` outside `W`), the
-    intersection `|W ∩ V_odd(G)|` is ALWAYS even, so `E* = ∏_{v ∈ V_odd(G)} Z_v`
-    flips an even number of `X`-measurements on `W` and has zero detection probability. -/
+    empty-odd-neighborhood test `W` (`N_G^odd(W) = ∅`, i.e., `degIn n adj W u` is even
+    for all `u` outside `W`), the intersection `|W ∩ V_odd(G)|` is ALWAYS even, so
+    `E* = ∏_{v ∈ V_odd(G)} Z_v` flips an even number of `X`/`Y`-measurements on `W`
+    and has zero detection probability across all empty-odd-neighborhood tests. -/
 theorem dummyless_odd_degree_parity_even
     (n : Nat) (adj : Nat → Nat → Bool) (W : Nat → Bool)
     (h_symm : ∀ u v, u < n → v < n → adj u v = adj v u)
@@ -214,6 +219,108 @@ theorem dummyless_odd_degree_parity_even
       rw [h_eq_deg]
       exact h_dummyless v hv hWv
   rw [h_cut_swap]
+  omega
+
+/-- Two-vertex wire `0 --- 1` with unmeasured output `O = {1}` and local-`Z`-on-`O`
+    stabilizer test `W = {0}` (`S_{0} = X_0 Z_1`, whose odd neighborhood `{1}` lies inside `O`). -/
+def wire2Adj (u v : Nat) : Bool :=
+  (u == 0 && v == 1) || (u == 1 && v == 0)
+
+def wire2Out (u : Nat) : Bool := u == 1
+
+def wire2Test0 (u : Nat) : Bool := u == 0
+
+/-- Remark 2.1 Formal Counterpoint (Local `Z`-Measurements on Returned Outputs `O`):
+    (1) Across every `n`-vertex simple graph `G` and arbitrary test subset `W ⊆ V`,
+        `|W ∩ V_odd(G)| % 2 = |N_G^odd(W)| % 2`; since `E*` commutes with `Z_u` on
+        `u ∈ N_G^odd(W)` and anticommutes with `X_w`/`Y_w` on `w ∈ W ∩ V_odd(G)`, any
+        dummyless local-`Z`-on-`O` test (`N_G^odd(W) ⊆ O`) with `|N_G^odd(W)|` odd
+        anticommutes with `E*` and detects `E*` with probability `1` without dummy states.
+    (2) Concretely, on the 2-vertex wire `0 --- 1` (`O = {1}`), `W = {0}` (`S_{0} = X_0 Z_1`)
+        has `N_G^odd({0}) = {1} ⊆ O`, `|N_G^odd({0})| = 1`, and `|{0} ∩ V_odd(G)| = 1` (odd). -/
+theorem local_z_output_test_odd_reflection_parity :
+    (∀ (n : Nat) (adj : Nat → Nat → Bool) (W : Nat → Bool),
+      (∀ u v, u < n → v < n → adj u v = adj v u) →
+      (∀ u, u < n → adj u u = false) →
+      (oddDegInTestCount n adj W) % 2 = (oddNbrCount n adj W) % 2) ∧
+    (∀ u, u < 2 → wire2Test0 u = false → degIn 2 wire2Adj wire2Test0 u % 2 = 1 → wire2Out u = true) ∧
+    oddNbrCount 2 wire2Adj wire2Test0 = 1 ∧
+    oddDegInTestCount 2 wire2Adj wire2Test0 = 1 := by
+  refine ⟨?_, by decide, by decide, by decide⟩
+  intro n adj W h_symm h_irrefl
+  have h_cnt_eq :
+      (oddDegInTestCount n adj W) % 2 =
+      (sumUpTo n (fun u => if W u then degFull n adj u else 0)) % 2 := by
+    apply sumUpTo_congr_mod2
+    intro u _hu
+    cases W u with
+    | false => simp
+    | true =>
+      have h_mod : degFull n adj u % 2 = 0 ∨ degFull n adj u % 2 = 1 := by omega
+      rcases h_mod with h0 | h1 <;> simp_all
+  rw [h_cnt_eq]
+  have h_sum_split :
+      sumUpTo n (fun u => if W u then degFull n adj u else 0) =
+      sumUpTo n (fun u => sumUpTo n (fun v => if W u && W v && adj u v then 1 else 0)) +
+      sumUpTo n (fun u => sumUpTo n (fun v => if W u && (!W v) && adj u v then 1 else 0)) := by
+    rw [← sumUpTo_add]
+    apply sumUpTo_congr
+    intro u _hu
+    unfold degFull
+    rw [← sumUpTo_add]
+    cases hWu : W u with
+    | false =>
+      have hz : sumUpTo n (fun v =>
+          (if false && W v && adj u v then 1 else 0) +
+          (if false && (!W v) && adj u v then 1 else 0)) =
+          sumUpTo n (fun _ => 0) := by
+        apply sumUpTo_congr
+        intro v _hv
+        rfl
+      rw [hz, sumUpTo_zero]
+      simp
+    | true =>
+      simp only [ite_true]
+      apply sumUpTo_congr
+      intro v _hv
+      cases W v <;> cases adj u v <;> rfl
+  rw [h_sum_split]
+  have h_internal_even :
+      (sumUpTo n (fun u => sumUpTo n (fun v => if W u && W v && adj u v then 1 else 0))) % 2 = 0 := by
+    apply sumUpTo_symm_zero_diag_even
+    · intro u v hu hv
+      rw [h_symm u v hu hv]
+      cases W u <;> cases W v <;> rfl
+    · intro u hu
+      rw [h_irrefl u hu]
+      simp
+  rw [sumUpTo_swap n n (fun u v => if W u && (!W v) && adj u v then 1 else 0)]
+  have h_cut_mod :
+      (sumUpTo n (fun v => sumUpTo n (fun u => if W u && (!W v) && adj u v then 1 else 0))) % 2 =
+      (oddNbrCount n adj W) % 2 := by
+    unfold oddNbrCount
+    apply sumUpTo_congr_mod2
+    intro v hv
+    cases hWv : W v with
+    | true =>
+      have hz : sumUpTo n (fun u => if W u && (!true) && adj u v then 1 else 0) =
+          sumUpTo n (fun _ => 0) := by
+        apply sumUpTo_congr
+        intro u _hu
+        cases W u <;> rfl
+      rw [hz, sumUpTo_zero]
+      simp
+    | false =>
+      have h_eq_deg :
+          sumUpTo n (fun u => if W u && (!false) && adj u v then 1 else 0) = degIn n adj W v := by
+        unfold degIn
+        apply sumUpTo_congr
+        intro u hu
+        rw [h_symm u v hu hv]
+        cases W u <;> cases adj v u <;> rfl
+      rw [h_eq_deg]
+      have h_mod : degIn n adj W v % 2 = 0 ∨ degIn n adj W v % 2 = 1 := by omega
+      rcases h_mod with h0 | h1 <;> simp_all
   omega
 
 /-- Gaussian integer `a + b i` for exact 4-phase Dicke orthogonality. -/

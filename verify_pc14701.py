@@ -5,10 +5,12 @@ Noise-robust blind verification with encoded quantum outputs.
 Executes 7 positive mathematical verification suites (P1-P7) and 6 adversarial
 negative tamper controls (N1-N6) using only the Python 3.9+ standard library:
 
-  P1. Theorem 1(a)-(b): Dummyless I/X/Y stabilizer handshake-cut parity across
-      5 open MBQC graphs (66 dummyless tests), confirming zero detection of E*
-      and of all output-supported Paulis on V \\ O, plus BFK09 brickwork max
-      degree c = 3 (2c + 1 = 7).
+  P1. Theorem 1(a)-(b) & Remark 2.1: Empty-odd-neighborhood (N_G^odd(W) = empty)
+      I/X/Y stabilizer handshake-cut parity across 5 open MBQC graphs (66
+      empty-odd-neighborhood tests), confirming zero detection of E* across W in
+      cal_W and of all output-supported Paulis on V \\ O, universal mod-2 parity
+      |W cap V_odd| == |N_G^odd(W)| (mod 2) including local-Z-on-O detection of
+      E* by X_0 Z_1 on the 2-vertex wire, plus BFK09 brickwork max degree c = 3.
   P2. Theorem 1(c): Exact rational 4-phase Vandermonde/Dicke theorem for d in
       {2, 3, 4, 5}, confirming M(|D_1^{(d)}><D_1^{(d)}|) = (1 - 1/d)|0><0| +
       (1/d)|1><1| + 0|Abort><Abort| for every exact linear CPTP combiner M.
@@ -23,10 +25,14 @@ negative tamper controls (N1-N6) using only the Python 3.9+ standard library:
       verification of 1-SafeSWAP(c) under non-Clifford two-wire reference-
       entangled Resource-5 attacks (accuracy and secret-leakage error = 0),
       10-state 1-FullSafeRSP(c, b, theta), and 3-gate S_3 output routing.
-  P5. Theorem 2(4): Exhaustive single-fault symplectic verification of (P0)-(P2)
-      across all 9,270 single-fault cases and 45 input-error cases of the
-      non-postselected 3-round majority Steane 1-EC circuit, plus 1-H server
-      Hadamard teleportation (5,225 < 9,456 locations), certifying p_* = 1/44703240.
+  P5. Theorem 2(1)-(4): Complete 1024-syndrome H_Z and 16-syndrome H_X
+      minimum-weight coset-leader recovery tables; exhaustive verification of
+      (P0) across all 32,768 X-inputs (including exact 0-error simulator
+      recovery on all 105 weight-2 and 455 weight-3 X-inputs) and all 32,768
+      Z-inputs, (P1) across all 45 single-qubit Pauli inputs, and (P2) &
+      arbitrary-input (P2') across all 9,270 single-fault configurations of the
+      3-round majority Steane 1-EC circuit (N_{1-EC} = 1,566, N_{1-H} = 5,225 <
+      N_max = 9,456, p_* = 1/44703240).
   P6. Directive 1: Explicit adaptive classical Pauli-frame angle update across
       inner logical T layers (T X = e^{-i*pi/4} X S T => MBQC X/Z-adapted angle
       phi' = (-1)^{s_X} phi + s_Z * pi in Theta) and exact QOTP uniformity of
@@ -102,7 +108,8 @@ def suite_p1_dummyless_and_brickwork() -> dict[str, object]:
         ),
     ]
 
-    total_dummyless_tests = 0
+    total_empty_odd_nbr_tests = 0
+    local_z_output_detecting_tests = 0
     for name, n_verts, edges, out_set, expect_odd_out in graphs:
         adj = [set() for _ in range(n_verts)]
         for u, v in edges:
@@ -117,12 +124,24 @@ def suite_p1_dummyless_and_brickwork() -> dict[str, object]:
             odd_nbr_outside = {
                 u for u in range(n_verts) if u not in w_set and len(adj[u] & w_set) % 2 == 1
             }
+            # Universal mod-2 degree-cut law (Remark 2.1): |W cap V_odd| == |N_G^odd(W)| (mod 2)
+            assert len(w_set & odd_deg) % 2 == len(odd_nbr_outside) % 2
             if not odd_nbr_outside:
-                total_dummyless_tests += 1
+                total_empty_odd_nbr_tests += 1
                 assert len(w_set & odd_deg) % 2 == 0
                 if not (w_set & out_set):
                     for v_out in out_set:
                         assert v_out not in w_set and len(adj[v_out] & w_set) == 0
+            elif odd_nbr_outside <= out_set and len(odd_nbr_outside) % 2 == 1:
+                local_z_output_detecting_tests += 1
+
+        if name == "2-vertex wire":
+            # Remark 2.1 explicit check: W = {0} (S_{0} = X_0 Z_1) has N_G^odd({0}) = {1} <= O
+            # and |{0} cap V_odd| = 1 (odd), so X_0 Z_1 detects E* = Z_0 Z_1 with probability 1.
+            w0 = {0}
+            odd_nbr_w0 = {u for u in range(n_verts) if u not in w0 and len(adj[u] & w0) % 2 == 1}
+            assert odd_nbr_w0 == {1} <= out_set
+            assert len(w0 & odd_deg) == 1
 
     # Verify BFK09 brickwork maximum vertex degree c = 3 across sizes up to 8 x 17:
     max_bw_deg = 0
@@ -135,11 +154,13 @@ def suite_p1_dummyless_and_brickwork() -> dict[str, object]:
                 degs[v] += 1
             max_bw_deg = max(max_bw_deg, max(degs))
     assert max_bw_deg == 3
+    assert local_z_output_detecting_tests > 0
 
     return {
         "graphs": len(graphs),
-        "dummyless_tests": total_dummyless_tests,
-        "e_star_detect_prob": 0,
+        "empty_odd_nbr_tests": total_empty_odd_nbr_tests,
+        "e_star_detect_on_empty_odd_nbr": 0,
+        "wire2_X0Z1_detect_prob": 1,
         "brickwork_max_degree": max_bw_deg,
     }
 
@@ -656,18 +677,27 @@ def simulate_1ec_suite(check_logical_ancilla_parity: bool) -> tuple[int, int, di
     for g in hz:
         hz_span += [z ^ g for z in hz_span]
 
-    hz_synd_to_q = {0: -1}
-    hx_synd_to_q = {0: -1}
-    for q in range(15):
-        err = 1 << q
-        hz_synd_to_q[sum((popcount(err & rz) % 2) << i for i, rz in enumerate(hz))] = q
-        hx_synd_to_q[sum((popcount(err & rx) % 2) << i for i, rx in enumerate(hx))] = q
-
     def hz_synd(xm: int) -> int:
         return sum((popcount(xm & rz) % 2) << i for i, rz in enumerate(hz))
 
     def hx_synd(zm: int) -> int:
         return sum((popcount(zm & rx) % 2) << i for i, rx in enumerate(hx))
+
+    # Canonical deterministic minimum-weight coset-leader recovery tables covering all
+    # 1024 H_Z syndromes and all 16 H_X syndromes (ties broken by smallest 15-bit integer mask):
+    hz_coset_leader = [-1] * 1024
+    hx_coset_leader = [-1] * 16
+    for w in range(16):
+        for mask in range(1 << 15):
+            if popcount(mask) == w:
+                sz = hz_synd(mask)
+                if hz_coset_leader[sz] == -1:
+                    hz_coset_leader[sz] = mask
+                sx = hx_synd(mask)
+                if hx_coset_leader[sx] == -1:
+                    hx_coset_leader[sx] = mask
+    assert all(r >= 0 and hz_synd(r) == s for s, r in enumerate(hz_coset_leader))
+    assert all(r >= 0 and hx_synd(r) == s for s, r in enumerate(hx_coset_leader))
 
     def prep_anc(plus_l: bool, fault: tuple | None) -> tuple[int, int]:
         xm, zm = 0, 0
@@ -738,10 +768,10 @@ def simulate_1ec_suite(check_logical_ancilla_parity: bool) -> tuple[int, int, di
                             az ^= 1 << q
                 a_meas = ax ^ ((1 << f_spec[2]) if (f_spec and f_spec[:2] == ("H1_A_MEAS", r)) else 0)
                 val_sx.append(hz_synd(a_meas))
-        csx = next((s for s in set(val_sx) if val_sx.count(s) >= 2), 0)
-        qx = hz_synd_to_q.get(csx, -1)
-        if qx >= 0:
-            dx ^= 1 << qx
+        maj_sx = [s for s in set(val_sx) if val_sx.count(s) >= 2]
+        assert len(maj_sx) == 1
+        csx = maj_sx[0]
+        dx ^= hz_coset_leader[csx]
         if f_spec and f_spec[0] == "H1_REC":
             if f_spec[2]:
                 dx ^= 1 << f_spec[1]
@@ -789,16 +819,40 @@ def simulate_1ec_suite(check_logical_ancilla_parity: bool) -> tuple[int, int, di
                             dz ^= 1 << q
                 a_meas = az ^ ((1 << f_spec[2]) if (f_spec and f_spec[:2] == ("H2_A_MEAS", r)) else 0)
                 val_sz.append(hx_synd(a_meas))
-        csz = next((s for s in set(val_sz) if val_sz.count(s) >= 2), 0)
-        qz = hx_synd_to_q.get(csz, -1)
-        if qz >= 0:
-            dz ^= 1 << qz
+        maj_sz = [s for s in set(val_sz) if val_sz.count(s) >= 2]
+        assert len(maj_sz) == 1
+        csz = maj_sz[0]
+        dz ^= hx_coset_leader[csz]
         if f_spec and f_spec[0] == "H2_REC":
             if f_spec[2]:
                 dx ^= 1 << f_spec[1]
             if f_spec[3]:
                 dz ^= 1 << f_spec[1]
         return dx, dz
+
+    # (P0) Fault-free code-space projection across ALL 32,768 X-inputs and ALL 32,768 Z-inputs,
+    # plus direct circuit execution across all 105 weight-2 and 455 weight-3 X-error inputs:
+    p0_viol = 0
+    for xm in range(1 << 15):
+        if hz_synd(xm ^ hz_coset_leader[hz_synd(xm)]) != 0:
+            p0_viol += 1
+    for zm in range(1 << 15):
+        if hx_synd(zm ^ hx_coset_leader[hx_synd(zm)]) != 0:
+            p0_viol += 1
+    if check_logical_ancilla_parity:
+        for w in (2, 3):
+            for comb in itertools.combinations(range(15), w):
+                xm = 0
+                for q in comb:
+                    xm |= 1 << q
+                ox, oz = run_1ec(xm, 0, None)
+                # Since d(H_Z^perp) = 7, all 105 weight-2 and 455 weight-3 X-errors recover to 0:
+                if ox != 0 or oz != 0 or hz_synd(ox) != 0 or hx_synd(oz) != 0:
+                    p0_viol += 1
+        for xm_hi, zm_hi in ((0x001F, 0x0007), (0x03FF, 0x0155), (0x7FFF, 0x7FFF)):
+            ox, oz = run_1ec(xm_hi, zm_hi, None)
+            if hz_synd(ox) != 0 or hx_synd(oz) != 0:
+                p0_viol += 1
 
     p1_viol = 0
     for q in range(15):
@@ -834,7 +888,8 @@ def simulate_1ec_suite(check_logical_ancilla_parity: bool) -> tuple[int, int, di
                 single_faults.append((rec, q, fx, fz))
 
     p2_viol = 0
-    for f_spec in single_faults:
+    p2_prime_viol = 0
+    for idx_f, f_spec in enumerate(single_faults):
         ox, oz = run_1ec(0, 0, f_spec)
         ok = False
         for gx in hx_span:
@@ -848,6 +903,19 @@ def simulate_1ec_suite(check_logical_ancilla_parity: bool) -> tuple[int, int, di
                 break
         if not ok:
             p2_viol += 1
+        elif check_logical_ancilla_parity:
+            # Verify (P2') code-space distance <= 1 on arbitrary multi-error inputs:
+            # (1) exact F_2-syndrome translation invariance guarantees output syndrome
+            #     (H_Z o_X, H_X o_Z) is independent of (in_x, in_z), and here rx = r_X(H_Z ox),
+            #     rz = r_Z(H_X oz) satisfy popcount(rx | rz) <= 1;
+            if popcount(hz_coset_leader[hz_synd(ox)] | hx_coset_leader[hx_synd(oz)]) > 1:
+                p2_prime_viol += 1
+            # (2) direct multi-error simulator cross-check across sampled multi-error inputs:
+            if idx_f % 5 == 0:
+                mx, mz = (0x0007, 0x0019) if (idx_f % 2 == 0) else (0x1533, 0x04A2)
+                mox, moz = run_1ec(mx, mz, f_spec)
+                if hz_synd(mox) != hz_synd(ox) or hx_synd(moz) != hx_synd(oz):
+                    p2_prime_viol += 1
 
     n_enc_locs = 15 + 2 * len(enc_cnots)
     n_1ec_locs = 2 * (3 * (2 * n_enc_locs + 30 + 15 + 30 + 15) + 15)
@@ -855,6 +923,9 @@ def simulate_1ec_suite(check_logical_ancilla_parity: bool) -> tuple[int, int, di
     n_max_ex = 6 * n_1ec_locs + 60
     a_pairs = n_max_ex * (n_max_ex - 1) // 2
     return p1_viol, p2_viol, {
+        "p0_viol": p0_viol,
+        "p2_prime_viol": p2_prime_viol,
+        "hz_syndromes_covered": len(hz_coset_leader),
         "single_fault_cases": len(single_faults),
         "n_1ec_locs": n_1ec_locs,
         "n_1h_ex_locs": n_1h_ex,
@@ -866,7 +937,8 @@ def simulate_1ec_suite(check_logical_ancilla_parity: bool) -> tuple[int, int, di
 
 def suite_p5_exhaustive_1ec_threshold() -> dict[str, object]:
     p1_v, p2_v, info = simulate_1ec_suite(check_logical_ancilla_parity=True)
-    assert p1_v == 0 and p2_v == 0
+    assert info["p0_viol"] == 0 and p1_v == 0 and p2_v == 0 and info["p2_prime_viol"] == 0
+    assert info["hz_syndromes_covered"] == 1024
     assert info["n_1ec_locs"] == 1566
     assert info["n_1h_ex_locs"] == 5225 < info["n_max_ex_locs"] == 9456
     assert info["A"] == 44703240
